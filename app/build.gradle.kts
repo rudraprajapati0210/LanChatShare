@@ -22,6 +22,8 @@ android {
     buildFeatures { compose = true }
 }
 dependencies {
+    debugImplementation(libs.zxing.core)
+    debugImplementation(libs.zxing.embedded)
     implementation(libs.paging.compose)
     implementation(platform(libs.bom))
     implementation(libs.material)

@@ -17,6 +17,7 @@ android {
 }
 ksp { arg("room.schemaLocation", file("schemas").absolutePath) }
 dependencies {
+    implementation(libs.iroh.android)
     api(libs.room.paging)
     implementation(project(":core:data"))
     implementation(libs.media.transformer)
