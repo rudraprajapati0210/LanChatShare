@@ -1,62 +1,70 @@
-# LanChatShare architecture
+# LanChatShare architecture and Public transport proposal
 
-## Device boundaries
+Phase 1 review, 2026-11-28. **Current code** and the **proposed Public mode** are separated below. The proposal awaits owner approval; no transport code changed.
 
-```mermaid
-flowchart LR
-  UI[Compose screens] --> VM[ViewModels and StateFlow]
-  VM --> D[Use cases and repository interfaces]
-  R[Repository implementations] -. implement .-> D
-  R --> S[Room, DataStore, SAF and MediaStore]
-  R --> C[Local connection service]
-  W[WorkManager transfer jobs] --> R
-  C <-->|Secure BLE L2CAP pairing| P[Peer phone]
-  C <-->|Pinned TLS over local Wi-Fi| P
+## Current application
+
+The Gradle build has four modules: `:app`, `:core:design`, `:core:data`, and `:core:connectivity` (`settings.gradle.kts`). The previous version of this document named domain, protocol, transfer, feature, and benchmark modules that this checkout does not include. The app targets SDK 37 with **min SDK 30** (`app/build.gradle.kts`).
+
+| Concern | Current implementation |
+|---|---|
+| Profile | `ProfileRepository.kt` keeps a local display name, random device UUID, and avatar colour in DataStore. There is no account or public username. |
+| Pairing | `NearbyRadio.kt` scans and advertises over BLE, then opens encrypted LE L2CAP. `Pairing.kt` exchanges signed, role-bound hellos and has both people compare a six-digit code when a peer is new or changed. `TrustStore` retains the verified peer and a short-lived handoff token. |
+| Identity and trust | `Trust.kt` creates a P-256 ECDSA identity key in Android Keystore. Room `peers.db` stores the peer UUID, name, colour, SHA-256 SPKI pin, and optional certificate digest. This is distinct from the proposed Ed25519 account key and iroh endpoint key. |
+| LAN routing | `LanDiscovery.kt` uses DNS-SD and UDP broadcast on local interfaces. `LanChat.kt` combines discovery with pairing hints, restricts routes to local subnets, and reconnects on network changes. Optional `TurboLink.kt` negotiates Wi-Fi Direct or a local hotspot. |
+| Connection | `LanChat.kt` runs a Ktor/Netty listener and uses Ktor/CIO to dial. `DeviceTls.kt` and `TlsBinding.kt` derive rotating delegated RSA transport certificates from the pinned P-256 identity. Chat uses a mutually authenticated TLS WebSocket; file bytes use authenticated HTTPS ranges. `ChatService.kt` owns the listener and foreground notification. |
+| Chat | `ChatWire.kt` serializes version-1 JSON WebSocket frames. A challenge and signed proof authenticate the session. Text is saved in Room before acknowledgement; pending outgoing text is retried until acknowledged. The same channel carries profile, typing, file offers, grants, and saved events. |
+| File transfer | `Transfer.kt` stages outgoing data in app-private `attachments/sent`, computes whole-file SHA-256, and journals state in Room. `TransferWire.kt` serves bounded HTTPS byte ranges under a bearer grant, with optional CRC32 per 256 KiB block. The receiver writes a `.partial`, syncs and checkpoints a **contiguous offset**, truncates to a safe block boundary on restart, verifies final SHA-256, then renames. `TransferWorker.kt` schedules retry signals, but a live authenticated session supplies the grant. There is no persisted chunk bitmap or QUIC engine today. |
+
+```text
+BLE discovery → encrypted L2CAP pairing → compare code / pin P-256 key
+             → local route discovery → mutual pinned TLS
+             → WebSocket chat + HTTPS ranged file download
+             → Room ack / offset checkpoint / final SHA-256
 ```
 
-## Gradle modules
+Current file transfer is **receiver-pulled**. The Public spec proposes sender-pushed QUIC chunks. An interface alone cannot reuse the entire LAN file engine unchanged. Reuse manifest metadata, SHA-256, journal concepts, and UI state where semantics match; give QUIC its own data adapter and leave the LAN range path intact.
 
-| Module | Responsibility |
-|---|---|
-| :app | Hilt composition root, splash gate, navigation, notifications and incoming Android share intents |
-| :core:design | Compose tokens, adaptive layouts, accessible controls and brand assets |
-| :core:domain | Kotlin models, repository contracts and use cases |
-| :core:data | Room migrations and FTS, peer trust, outbox, transfer journal, DataStore and storage adapters |
-| :core:protocol | Versioned serializable envelopes, validation, transfer manifests and pairing state machine |
-| :core:connectivity | BLE, network selection, local discovery, TLS, WebSockets and foreground service |
-| :core:transfers | Streaming I/O, verification, resumable jobs and WorkManager integration |
-| :feature:profile, :feature:chats, :feature:nearby, :feature:share, :feature:library, :feature:settings | Screen state, user actions and Compose UI |
-| :benchmark | Startup and scrolling baseline profiles |
+## Proposed transport boundary
 
-Feature modules depend on domain and design. Android adapters implement domain contracts. Persist the trimmed display name, random UUID and avatar colour in one DataStore transaction before navigation. Count user-perceived characters. Hold the splash until the first read resolves. A read error shows retry and preserves the existing profile. Exclude identity and chat data from Android cloud backup. Explicit encrypted archive restores omit keys and trust records.
+Introduce a boundary in `:core:connectivity` with this conceptual contract. It is a proposal, not implemented code:
 
-## Pairing and sessions
+```kotlin
+interface PeerTransport {
+    suspend fun connect(peer: PeerAddress): PeerSession
+}
 
-1. Advertise the service UUID, with version, dynamic PSM, ID suffix and UTF-8 name prefix in the scan response. Android authenticates and encrypts a Bluetooth LE L2CAP stream. The system controls any bonding prompt.
-2. Commit to role-bound serialized hellos before revealing UUID, full name, colour, identity public key and fresh 256-bit nonce. Sign the ordered transcript with the Android Keystore identity. Compare six digits on both devices unless both already recognize the SHA-256 SPKI pins. Exchange signed confirmations, then a random one-use token. Persist verified peers in Room. Tokens expire from process memory after two minutes. The signed hello also includes the DER certificate, its SHA-256 digest and up to eight Wi-Fi address/port hints. Verify the certificate digest and match its public key to the transcript signing key. Persist the certificate digest alongside the SPKI pin. Older v1 installations can still pair using their SPKI pin. A Wi-Fi-connected phone offers its non-VPN Wi-Fi interface addresses and planned TLS port 47831. With no eligible network it offers an empty list. Milestone C supplies the listener, downstream hotspot interface selection and reachability checks.
-3. Register a local DNS-SD service with display metadata. Merge records by ID. Treat advertisements, UDP replies and Bluetooth endpoint hints as candidates. Validate interface scope including IPv6 zone, bind traffic to the LAN and reject redirects or cellular routes. Bind the listener to the selected interface address. For a hotspot host enumerate candidate downstream addresses and validate reachability from the clients, without assuming a gateway address. Rebind after network changes. Authenticate both peer keys before serving any application route. Consume the first-session token once inside TLS. Reconnect using stored pins and fresh proof of possession.
-4. Netty accepts mutually authenticated TLS connections and CIO dials them. The existing Bluetooth identity signs a weekly RSA issuer for the device UUID, which signs the separate RSA transport key. Both delegated certificates carry the UUID-based DNS name and an expiry. Each endpoint verifies both signatures, validity and the stored Bluetooth SPKI pin. The client uses the peer's certified DNS name for TLS while connecting to the discovered address. Key rotation and changes to the trust table restart the listener and sessions. Forgetting a peer cancels its queued messages.
+interface PeerSession : AutoCloseable {
+    suspend fun openChatStream(): ChatChannel
+    suspend fun openFileStreams(count: Int): List<FileChannel>
+    fun pathInfo(): Flow<PathInfo> // Direct or Relayed, RTT if available
+    override fun close()
+}
+```
 
-## Application protocol v1
+`PeerAddress` is mode-specific: a pinned local peer with LAN hints, or a pinned iroh endpoint ID with address information. The session verifies the authenticated peer against the pin before opening application channels. `ChatChannel` and `FileChannel` describe framed operations, not necessarily native streams: `LanTransport` adapts today's WebSocket and HTTPS behavior; `IrohTransport` maps to QUIC streams. A coordinator chooses the LAN range adapter or Public chunk adapter. Mapping `openFileStreams` directly to LAN HTTP connections would accidentally change existing behavior.
 
-Negotiate a common major version, reject unsupported majors with an upgrade message and ignore unknown optional fields. A WebSocket envelope carries version, event UUID, sender ID, conversation UUID, sender sequence, type and payload. Authenticate the sender against the session. Events include profile changes, messages, replies, edits, reactions, typing, read receipts, transfer offers, decisions and acknowledgements. Limit control-frame sizes and expire transient typing state.
+Phase 2 can add a standalone debug `IrohTransport` connection probe before refactoring the working LAN stack. Extract shared operations when a concrete remote use case proves the abstraction. The local P-256 identity and future Ed25519 account identity need separate storage and explicit binding.
 
-Persist messages and per-recipient outbox entries in one transaction. Acknowledge after durable receipt. Unique sender/event keys make redelivery idempotent. Apply edits only from the original author, in revision order. Group creation distributes an owner-managed membership revision to mutually verified members. Fan each message out to authorized members of its revision. Keep offline deliveries on the sender. Local deletion hides the message on that installation.
+### Likely change sites in later phases
 
-Each transfer offer identifies the intended recipient, transfer UUID, immutable file IDs, sanitized relative paths, lengths and SHA-256 digests. Accept per recipient before enabling authenticated HTTPS range reads. Reject path traversal, name collisions that would overwrite existing files, invalid ranges and changed manifests. Stream into private partial storage, record durable verified chunk boundaries, and resume only against the same content identity. Require 206 and a matching Content-Range for resumed reads. Verify the full digest before publishing and record completion by transfer and file ID. Recover interrupted publication by reconciling the journal with the pending destination. Report low space, lost URI permission and missing source as actionable job states.
+| Phase | Files or area | Purpose |
+|---|---|---|
+| 2 | `gradle/libs.versions.toml`, `core/connectivity/build.gradle.kts`, new transport adapter, `app` debug UI | Pin the Android AAR, initialize it, exchange address info, show live path and RTT. |
+| 3–4 | `Transfer.kt`, `TransferWire.kt` or a new QUIC adapter, transfer tests and debug benchmark UI | Reuse metadata and hashing; add QUIC framing, bitmap persistence, bounded streams, and measurement. Preserve LAN ranges. |
+| 5 | `ChatService.kt` or dedicated transfer service, `NetworkChanges.kt`, manifest, power and worker code | Support active remote transfer and reconnection under Android foreground-service rules. |
+| 7 onward | `Trust.kt` and Room migration or separate public entities, key storage, directory client, Public screens, chat adapter | Add public identity and contacts without conflating UUID/P-256 and username/Ed25519. |
 
-## Physical acceptance checks
+These are candidates, not permission to start later phases. Final external file storage is unspecified; today files are app-private. Resolve that before Phase 3 publication work.
 
-- A: Fresh install offline, submit a trimmed emoji name, kill and restart, edit name and restart again. Check invalid input, TalkBack, 200% text, dark mode and tablet rotation.
-- B: Pair two phones. Compare both codes, cancel, retry, verify changed keys require confirmation and denied Bluetooth permission can recover.
-- C: Turn mobile data off. Use a router, then host phone plus two clients. Send in both directions including to the host. Disable multicast, leave/rejoin, switch the host, and exercise an isolated guest network. Distinguish a verified connection from discovery.
-- D: Send group messages with one member offline. Rejoin, check deduplication and delivery states, edit a name during chat and confirm live updates.
-- E: Interrupt a multi-chunk transfer, kill the process, resume and compare hashes at both ends. Test low space, revoked source access, APK consent, duplicate requests and a file larger than 4 GiB.
-- F: Reconcile Library categories, search and totals against completed transfers. Check incoming and outgoing records after an external file deletion.
-- G: Check foreground/background transitions, notification actions, biometric lock, encrypted restore, battery use and simultaneous transfers on multiple manufacturers.
+## iroh decision for the experiment
 
+**Recommend iroh for Phases 2–6**, with the measured Phase 6 checkpoint. Authenticated QUIC streams, direct path discovery, hole punching, and relay fallback match the no-VPN remote test. This does not guarantee fast relayed transfer or justify replacing the working LAN route.
 
+Recommend the **official `computer.iroh:iroh-android:1.2.0` AAR** for this Android-only app, subject to Phase 2 Gradle resolution and an Android smoke test. The [upstream release guide](https://github.com/n0-computer/iroh-ffi/blob/main/RELEASING.md) specifies the Android dependency and bundled native libraries. The [1.2.0 API support matrix](https://n0-computer.github.io/iroh-ffi/) lists endpoints, protocols, connections/multipath, and custom relays for Kotlin. Community [iroh4k](https://github.com/annexflow/iroh4k) targets Kotlin Multiplatform and recommends upstream's binding for JVM-only apps. A custom Rust JNI bridge is unnecessary unless an actual build or required API fails. No binding was added or run in this phase.
 
-## Debug throughput measurement
+**Free-service limit:** [iroh's Community plan](https://www.iroh.computer/pricing) offers rate-limited public relays without an uptime guarantee. Its paid hosted tiers violate the free-only constraint. Community relays suit the experiment, not a promise of free production capacity. Keep relay and discovery configuration replaceable and measure direct and relayed throughput. Self-hosted open-source infrastructure may still incur hosting and bandwidth costs. Default address lookup is an external iroh service dependency that the later app must disclose.
 
-A user starts both ends of a test on the active paired route. The sender binds port 47839 to the selected local address for a single TLS control connection. The receiver binds the outbound socket to the same network used by that peer. Each side verifies the existing identity binding and the client checks the device hostname. After size agreement, TLS carries a random 32-byte proof and an ephemeral TCP port. Only the expected peer address presenting that proof receives the synthetic buffer. The receiver counts the agreed bytes and acknowledges each test on TLS. The second test streams the same number of bytes through the TLS socket. Cancellation, route loss and timeout close all probe sockets. Only debug source sets contain this protocol. File grants, file bytes and chat messages stay on their existing authenticated paths.
+## Phase 1 verification and decision
+
+The baseline `.\gradlew.bat testDebugUnitTest --offline` passed on 2026-11-28 (91 tasks, many up to date). This is a code-test baseline, not a two-phone or throughput result. The proposal awaits owner approval.
