@@ -310,11 +310,11 @@ Every phase ends with: tests pass, committed, PROGRESS LOG updated, and (where n
 ## PROGRESS LOG (the agent edits ONLY this section; keep it short and accurate)
 
 ```
-Last updated: 2026-11-28, Phase 2, Remote Test screen built and emulator-smoked
+Last updated: 2026-11-28, Phase 2, APK built and emulator-smoked
 
 Phase status:
  1  Read repo and plan ........................ DONE
- 2  iroh connect .............................. IN PROGRESS
+ 2  iroh connect .............................. BUILT, AWAITING MY TEST
  3  One-stream transfer ....................... NOT STARTED
  4  Parallel chunks and benchmark ............. NOT STARTED
  5  Foreground service and network changes .... NOT STARTED
@@ -332,16 +332,16 @@ Current phase sub-steps (tick as you go):
  [x] Pin and resolve official iroh Android dependency
  [x] Build Remote Test connection-code and QR exchange
  [x] Implement live Direct/Relayed path and RTT with configurable relay
- [ ] Pass build and existing tests; prepare two-network device test
+ [x] Pass debug/release builds and existing tests; prepare two-network device test
 
 Handoff note (what to do next, uncommitted work, anything I must know):
- Phase 1 approved by owner in chat on 2026-11-28. Debug APK built; emulator opened Remote Test and displayed a ticket and QR. Next: final tests and two-phone different-network connection. Uncommitted work: none after this checkpoint commit.
+ Phase 1 approved by owner in chat on 2026-11-28. Debug and release APKs built; unit tests pass. Emulator opened Remote Test and displayed a ticket and QR. Two-phone different-network connection and path/RTT remain unverified. Next: record that result before DONE. Uncommitted work: none after this checkpoint commit.
 
 Decisions made (iroh version, binding used, hash algorithm, storage location, min SDK):
  Owner approved Phase 1 architecture on 2026-11-28. Official iroh Android AAR 1.2.0 pinned; min SDK 30; current LAN uses P-256 and SHA-256. Final external storage not decided.
 
 Open problems:
- Free iroh Community relays are rate-limited with no uptime guarantee; production free-service capacity remains unproven.
+ Free iroh Community relays are rate-limited with no uptime guarantee; production free-service capacity remains unproven. Two-phone cross-network path result is owed. On this Windows host, Gradle test workers need a process with quotes removed from PATH and --no-daemon.
 
 Latest measured speeds (full table in docs/RESULTS.md):
  (none yet)

@@ -50,4 +50,4 @@ Two phones on different networks connect with a code in moments. You can see whe
 
 ## Status
 
-Phase 1 architecture approved in chat on 2026-11-28. Phase 2 implementation in progress.
+Phase 1 architecture approved in chat on 2026-11-28. Phase 2 is built, awaiting the two-phone different-network result. Debug and release APK builds passed; the full unit suite passed with a clean PATH and fresh Gradle daemon. An Android emulator displayed the connection ticket and QR. ISC-2's cross-network handshake and ISC-3's actual path/RTT update remain open.
