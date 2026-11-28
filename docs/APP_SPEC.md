@@ -310,7 +310,7 @@ Every phase ends with: tests pass, committed, PROGRESS LOG updated, and (where n
 ## PROGRESS LOG (the agent edits ONLY this section; keep it short and accurate)
 
 ```
-Last updated: 2026-11-28, Phase 2, official binding resolved
+Last updated: 2026-11-28, Phase 2, Remote Test screen built and emulator-smoked
 
 Phase status:
  1  Read repo and plan ........................ DONE
@@ -330,12 +330,12 @@ Phase status:
 
 Current phase sub-steps (tick as you go):
  [x] Pin and resolve official iroh Android dependency
- [ ] Build Remote Test connection-code and QR exchange
- [ ] Show live Direct/Relayed path and RTT with configurable relay
+ [x] Build Remote Test connection-code and QR exchange
+ [x] Implement live Direct/Relayed path and RTT with configurable relay
  [ ] Pass build and existing tests; prepare two-network device test
 
 Handoff note (what to do next, uncommitted work, anything I must know):
- Phase 1 approved by owner in chat on 2026-11-28. Official Android binding and debug QR dependencies resolve. Next: Remote Test connection and screen. Uncommitted work: none after this checkpoint commit.
+ Phase 1 approved by owner in chat on 2026-11-28. Debug APK built; emulator opened Remote Test and displayed a ticket and QR. Next: final tests and two-phone different-network connection. Uncommitted work: none after this checkpoint commit.
 
 Decisions made (iroh version, binding used, hash algorithm, storage location, min SDK):
  Owner approved Phase 1 architecture on 2026-11-28. Official iroh Android AAR 1.2.0 pinned; min SDK 30; current LAN uses P-256 and SHA-256. Final external storage not decided.

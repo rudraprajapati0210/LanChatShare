@@ -131,12 +131,14 @@ private val destinations = listOf("Chats", "Nearby", "Library", "Settings")
                         "Notifications" -> NotificationSettings()
                         "Diagnostics" -> Diagnostics { detail = "Benchmark" }
                         "Benchmark" -> BenchmarkScreen(trusted,trust.transfers,chat)
+                        "Remote Test" -> RemoteTestScreen()
                         "Library" -> LibraryScreen(trust.transfers,trusted)
                         "Media quality" -> QualityPicker()
                         "Settings" -> Column {
                             TextButton(onClick = { detail = "Appearance" }) { Text("Appearance") }
                             TextButton(onClick = { detail = "Notifications" }) { Text("Notifications and reachability") }
                             TextButton(onClick = { detail = "Diagnostics" }) { Text("Diagnostics") }
+                            RemoteTestSetting { detail = "Remote Test" }
                             TextButton(onClick = { detail = "Media quality" }) { Text("Media quality") }
                             ListItem(headlineContent = { Text("Profile") }, supportingContent = { Text(profile.name) },
                                 modifier = Modifier.clickable { detail = "Profile" })
