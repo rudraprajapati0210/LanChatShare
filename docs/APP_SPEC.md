@@ -310,11 +310,11 @@ Every phase ends with: tests pass, committed, PROGRESS LOG updated, and (where n
 ## PROGRESS LOG (the agent edits ONLY this section; keep it short and accurate)
 
 ```
-Last updated: 2026-11-28, Phase 1, architecture proposal prepared
+Last updated: 2026-11-28, Phase 2, approved direction and implementation started
 
 Phase status:
- 1  Read repo and plan ........................ IN PROGRESS
- 2  iroh connect .............................. NOT STARTED
+ 1  Read repo and plan ........................ DONE
+ 2  iroh connect .............................. IN PROGRESS
  3  One-stream transfer ....................... NOT STARTED
  4  Parallel chunks and benchmark ............. NOT STARTED
  5  Foreground service and network changes .... NOT STARTED
@@ -329,17 +329,16 @@ Phase status:
 14  Polish and final checks ................... NOT STARTED
 
 Current phase sub-steps (tick as you go):
- [x] Read repository structure and implementation
- [x] Record current architecture and transport proposal in docs/ARCHITECTURE.md
- [x] Check official and community Kotlin iroh bindings
- [x] Run baseline unit tests
- [ ] Owner approval of Phase 1 architecture proposal
+ [ ] Pin and resolve official iroh Android dependency
+ [ ] Build Remote Test connection-code and QR exchange
+ [ ] Show live Direct/Relayed path and RTT with configurable relay
+ [ ] Pass build and existing tests; prepare two-network device test
 
 Handoff note (what to do next, uncommitted work, anything I must know):
- Phase 1 proposal prepared; awaiting owner approval. No code changes. Next: record approval, then mark Phase 1 DONE. Uncommitted work: none after Phase 1 documentation commit.
+ Phase 1 approved by owner in chat on 2026-11-28. Phase 2 started. Uncommitted work: none after this checkpoint commit.
 
 Decisions made (iroh version, binding used, hash algorithm, storage location, min SDK):
- Proposed official iroh Android AAR 1.2.0 for Phase 2; min SDK 30; current LAN uses P-256 and SHA-256. Binding not yet added or tested. Final external storage not decided.
+ Owner approved Phase 1 architecture on 2026-11-28. Targeting official iroh Android AAR 1.2.0 for Phase 2; min SDK 30; current LAN uses P-256 and SHA-256. Final external storage not decided.
 
 Open problems:
  Free iroh Community relays are rate-limited with no uptime guarantee; production free-service capacity remains unproven.
