@@ -29,7 +29,7 @@ import dev.lanchatshare.connectivity.RemoteTestLink
 @Composable internal fun RemoteTestSetting(open: () -> Unit) {
     ListItem(
         headlineContent = { Text("Remote Test") },
-        supportingContent = { Text("Connect across networks with iroh") },
+        supportingContent = { Text("Connect and send files across networks") },
         modifier = Modifier.fillMaxWidth(),
         trailingContent = { TextButton(onClick = open) { Text("Open") } },
     )
@@ -62,6 +62,17 @@ import dev.lanchatshare.connectivity.RemoteTestLink
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("Remote Test", style = MaterialTheme.typography.headlineMedium)
+        ElevatedCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Remote file sharing", style = MaterialTheme.typography.titleLarge)
+                Text(if (state.peer.isNotBlank()) "Connected · ${state.path}" else "Connect the two phones below, then send a file.")
+                Button(
+                    onClick = { pickFile.launch(arrayOf("*/*")) },
+                    enabled = state.peer.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Send file remotely") }
+            }
+        }
         Text("This test uses the phone's internet. Mobile data charges may apply. Relayed links can be slower.")
         Text(state.status, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
 
@@ -99,7 +110,6 @@ import dev.lanchatshare.connectivity.RemoteTestLink
             Text("Connected peer: " + state.peer)
             Text("Path: " + state.path)
             Text("RTT: " + (state.rttMs?.let { "$it ms" } ?: "Measuring…"))
-            Button(onClick = { pickFile.launch(arrayOf("*/*")) }) { Text("Send one file") }
         }
         if (state.transfer.isNotBlank()) {
             Text(state.transfer, Modifier.semantics { liveRegion = LiveRegionMode.Polite })

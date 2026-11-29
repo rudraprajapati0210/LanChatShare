@@ -103,7 +103,7 @@ private val destinations = listOf("Chats", "Nearby", "Library", "Settings")
                     verticalAlignment = Alignment.CenterVertically) {
                     if (sharing || detail.isNotEmpty()) TextButton(onClick = ::back) { Text("Back") }
                     Text(if (page == "Conversation" && peer != null) peerLabel(peer, trusted) else page, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-                    if (!sharing) FilledTonalButton(onClick = { sharing = true }) { Text("Share files") }
+                    if (!sharing && page != "Remote Test") FilledTonalButton(onClick = { sharing = true }) { Text("Share files") }
                 }
                 if (trusted.isNotEmpty()) {
                     ChatAccess()

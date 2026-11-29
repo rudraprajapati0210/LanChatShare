@@ -310,7 +310,7 @@ Every phase ends with: tests pass, committed, PROGRESS LOG updated, and (where n
 ## PROGRESS LOG (the agent edits ONLY this section; keep it short and accurate)
 
 ```
-Last updated: 2026-11-29, Phase 3, APK built and automated checks passed
+Last updated: 2026-11-29, Phase 3, remote sharing action made visible in APK 0.3.1
 
 Phase status:
  1  Read repo and plan ........................ DONE
@@ -336,7 +336,7 @@ Current phase sub-steps (tick as you go):
  [ ] Confirm 1 GB kill-and-resume on two real phones
 
 Handoff note (what to do next, uncommitted work, anything I must know):
- Phase 2 owner screenshots on 2026-11-29 show Direct on mobile data (152 ms) and Wi-Fi (16 ms); see docs/RESULTS.md. Phase 3 debug/release APKs build and 23 unit tests pass. Device test instructions are in docs/RESULTS.md. Its 1 GB kill-and-resume result is required before Phase 4. Uncommitted work: none after this checkpoint commit.
+ Phase 2 owner screenshots on 2026-11-29 show Direct on mobile data (152 ms) and Wi-Fi (16 ms); see docs/RESULTS.md. Phase 3's first APK buried remote sending below the connection codes and its header Share files button opened LAN sharing. APK 0.3.1 moves Send file remotely to the top of Remote Test and removes that misleading header button; emulator screenshot and UI hierarchy verified it. Prior protocol tests: 23 passed. Device test instructions are in docs/RESULTS.md. Its 1 GB kill-and-resume result is required before Phase 4. Uncommitted work: none after this checkpoint commit.
 
 Decisions made (iroh version, binding used, hash algorithm, storage location, min SDK):
  Owner approved Phase 1 architecture on 2026-11-28. Official iroh Android AAR 1.2.0 pinned; min SDK 30; current LAN uses P-256 and SHA-256. Final external storage not decided.
