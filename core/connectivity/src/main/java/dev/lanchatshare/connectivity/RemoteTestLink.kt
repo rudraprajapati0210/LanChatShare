@@ -13,8 +13,10 @@ import computer.iroh.presetN0
 import java.io.Closeable
 import java.net.URI
 import java.io.File
+import java.security.SecureRandom
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -25,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 data class RemoteTestState(
     val code: String = "",
@@ -53,15 +56,22 @@ class RemoteTestLink(context: Context) : Closeable {
     }
 
     private val appContext = context.applicationContext
+    private val workDir = File(appContext.filesDir, "remote-test")
+    private val outgoing = RemoteOutgoingStore(File(workDir, "outgoing"))
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutable = MutableStateFlow(RemoteTestState())
     val state = mutable.asStateFlow()
+    private val operations = MutableStateFlow(0)
+    val activeOperations = operations.asStateFlow()
     private var endpoint: Endpoint? = null
     private var connection: Connection? = null
     private var monitor: Job? = null
     private var acceptor: Job? = null
     private var streamAcceptor: Job? = null
     private var lastReceived: File? = null
+    private var connectJob: Job? = null
+    private var sendJob: Job? = null
+    private var desiredTicket = runCatching { File(workDir, "peer.ticket").takeIf { it.exists() }?.readText().orEmpty() }.getOrDefault("")
 
     init {
         IrohAndroid.installAndroidContext(appContext)
@@ -75,10 +85,14 @@ class RemoteTestLink(context: Context) : Closeable {
         }
         scope.launch {
             stopCurrent()
-            mutable.value = RemoteTestState(status = "Connecting to iroh discovery and relay…")
+            mutable.value = RemoteTestState(
+                status = "Connecting to iroh discovery and relay…",
+                transfer = outgoing.pending()?.let { "Waiting to resume ${it.manifest.name}" }.orEmpty(),
+            )
             try {
                 val options = EndpointOptions(
                     preset = presetN0(),
+                    secretKey = endpointKey(),
                     alpns = listOf(alpn),
                     relayMode = relayUrl.takeIf { it.isNotBlank() }?.let { RelayMode.customFromUrls(listOf(it)) },
                 )
@@ -114,6 +128,7 @@ class RemoteTestLink(context: Context) : Closeable {
                     }
                 }
                 mutable.value = mutable.value.copy(status = "Ready to connect", busy = false)
+                reconnect()
             } catch (_: CancellationException) {
                 throw CancellationException()
             } catch (e: Exception) {
@@ -123,25 +138,64 @@ class RemoteTestLink(context: Context) : Closeable {
     }
 
     fun connect(code: String) {
-        scope.launch {
-            val local = endpoint
-            if (local == null) {
-                mutable.value = mutable.value.copy(status = "Wait for your connection code.", busy = false)
-                return@launch
+        val value = code.trim()
+        if (runCatching { EndpointTicket.fromString(value).close() }.isFailure) {
+            mutable.value = mutable.value.copy(status = "Invalid connection code", busy = false)
+            return
+        }
+        val saved = runCatching {
+            workDir.mkdirs()
+            val ticketFile = File(workDir, "peer.ticket")
+            File(workDir, "peer.ticket.new").apply {
+                outputStream().use { stream -> stream.write(value.encodeToByteArray()); stream.fd.sync() }
+                ticketFile.delete()
+                check(renameTo(ticketFile))
             }
-            mutable.value = mutable.value.copy(status = "Connecting…", busy = true)
-            try {
-                EndpointTicket.fromString(code.trim()).use { ticket ->
-                    val address = ticket.endpointAddr()
-                    val expected = address.id().toString()
-                    val connected = withTimeout(30_000) { local.connect(address, alpn) }
-                    check(connected.remoteId().toString() == expected)
-                    select(connected)
+        }
+        if (saved.isFailure) {
+            mutable.value = mutable.value.copy(status = "Could not save peer code for reconnection", busy = false)
+            return
+        }
+        desiredTicket = value
+        connection?.close()
+        connection = null
+        mutable.value = mutable.value.copy(status = "Connecting…", busy = true)
+        reconnect()
+    }
+
+    private fun endpointKey(): ByteArray {
+        workDir.mkdirs()
+        val file = File(workDir, "endpoint.key")
+        if (file.exists()) return file.readBytes().also { require(it.size == 32) }
+        val bytes = ByteArray(32).also(SecureRandom()::nextBytes)
+        File(workDir, "endpoint.key.new").apply {
+            outputStream().use { stream -> stream.write(bytes); stream.fd.sync() }
+            check(renameTo(file))
+        }
+        return bytes
+    }
+
+    private fun reconnect() {
+        connectJob?.cancel()
+        if (desiredTicket.isBlank()) return
+        connectJob = scope.launch {
+            while (isActive) {
+                val local = endpoint
+                if (local == null || connection != null) { delay(1000); continue }
+                try {
+                    EndpointTicket.fromString(desiredTicket).use { ticket ->
+                        val address = ticket.endpointAddr()
+                        val expected = address.id().toString()
+                        val connected = withTimeout(30_000) { local.connect(address, alpn) }
+                        check(connected.remoteId().toString() == expected)
+                        select(connected)
+                    }
+                } catch (_: CancellationException) {
+                    throw CancellationException()
+                } catch (_: Exception) {
+                    mutable.value = mutable.value.copy(status = "Reconnecting…", busy = false)
+                    delay(3000)
                 }
-            } catch (_: CancellationException) {
-                throw CancellationException()
-            } catch (e: Exception) {
-                mutable.value = mutable.value.copy(status = "Connection failed: " + e.javaClass.simpleName, busy = false)
             }
         }
     }
@@ -152,7 +206,6 @@ class RemoteTestLink(context: Context) : Closeable {
                 mutable.value = mutable.value.copy(transfer = "Connect to a peer first.")
                 return@launch
             }
-            var staged: File? = null
             try {
                 mutable.value = mutable.value.copy(transfer = "Preparing file…", transferred = 0, transferTotal = 0)
                 val resolver = appContext.contentResolver
@@ -160,11 +213,25 @@ class RemoteTestLink(context: Context) : Closeable {
                     if (it.moveToFirst()) it.getString(0) else null
                 } ?: "Attachment"
                 val name = rawName.filter { it >= ' ' && it != '/' && it != '\\' }.take(200).ifBlank { "Attachment" }
-                val source = File.createTempFile("remote-send-", ".tmp", appContext.cacheDir)
-                staged = source
-                resolver.openInputStream(uri)!!.use { input -> source.outputStream().use(input::copyTo) }
-                val manifest = RemoteFileManifest(name, source.length(), fileHash(source.inputStream()))
-                mutable.value = mutable.value.copy(transfer = "Offering $name", transferTotal = manifest.size)
+                val pending = outgoing.stage(connected.remoteId().toString(), name, resolver.openInputStream(uri)!!)
+                mutable.value = mutable.value.copy(transfer = "Offering $name", transferTotal = pending.manifest.size)
+                connection?.let(::sendPending)
+            } catch (_: CancellationException) {
+                throw CancellationException()
+            } catch (e: Exception) {
+                mutable.value = mutable.value.copy(transfer = "Could not prepare file: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    @Synchronized private fun sendPending(connected: Connection) {
+        if (sendJob?.isActive == true) return
+        val pending = outgoing.pending()?.takeIf { it.peerId == connected.remoteId().toString() } ?: return
+        val attempt = scope.launch(start = CoroutineStart.LAZY) {
+            operations.update { it + 1 }
+            try {
+                val manifest = pending.manifest
+                mutable.value = mutable.value.copy(transfer = "Offering ${manifest.name}", transferTotal = manifest.size)
                 connected.openBi().use { stream ->
                     stream.send().use { sending ->
                         stream.recv().use { receiving ->
@@ -172,10 +239,10 @@ class RemoteTestLink(context: Context) : Closeable {
                             val offset = bytesLong(receiving.readExact(8u))
                             require(offset in 0..manifest.size) { "Invalid resume offset" }
                             mutable.value = mutable.value.copy(
-                                transfer = if (offset > 0) "Resuming $name" else "Sending $name",
+                                transfer = if (offset > 0) "Resuming ${manifest.name}" else "Sending ${manifest.name}",
                                 transferred = offset,
                             )
-                            source.inputStream().use { input ->
+                            pending.file.inputStream().use { input ->
                                 input.channel.position(offset)
                                 val buffer = ByteArray(64 * 1024)
                                 var sent = offset
@@ -189,8 +256,9 @@ class RemoteTestLink(context: Context) : Closeable {
                             }
                             sending.finish()
                             val result = receiving.readExact(1u)[0].toInt()
+                            if (result == 1) outgoing.clear(pending)
                             mutable.value = mutable.value.copy(
-                                transfer = if (result == 1) "Receiver verified $name (SHA-256 matches)" else "Receiver rejected $name: hash mismatch",
+                                transfer = if (result == 1) "Receiver verified ${manifest.name} (SHA-256 matches)" else "Receiver rejected ${manifest.name}: hash mismatch",
                             )
                         }
                     }
@@ -198,11 +266,19 @@ class RemoteTestLink(context: Context) : Closeable {
             } catch (_: CancellationException) {
                 throw CancellationException()
             } catch (e: Exception) {
-                mutable.value = mutable.value.copy(transfer = "Transfer interrupted: ${e.javaClass.simpleName}. Reconnect and select the same file to resume.")
+                mutable.value = mutable.value.copy(transfer = "Transfer interrupted: ${e.javaClass.simpleName}. Retrying saved file after reconnection.")
             } finally {
-                staged?.delete()
+                operations.update { it - 1 }
+                synchronized(this@RemoteTestLink) {
+                    if (sendJob === coroutineContext[Job]) sendJob = null
+                }
+                if (connection === connected && outgoing.pending() != null) {
+                    scope.launch { delay(2000); if (connection === connected) sendPending(connected) }
+                }
             }
         }
+        sendJob = attempt
+        attempt.start()
     }
 
     fun saveReceived(uri: Uri) {
@@ -219,9 +295,11 @@ class RemoteTestLink(context: Context) : Closeable {
         }
     }
 
-    private fun select(connected: Connection) {
+    @Synchronized private fun select(connected: Connection) {
         monitor?.cancel()
         streamAcceptor?.cancel()
+        sendJob?.cancel()
+        sendJob = null
         connection?.close()
         connection = connected
         mutable.value = mutable.value.copy(
@@ -247,6 +325,7 @@ class RemoteTestLink(context: Context) : Closeable {
                 launch { receiveFile(connected, stream) }
             }
         }
+        sendPending(connected)
         scope.launch {
             connected.closed()
             if (connection === connected) {
@@ -258,6 +337,7 @@ class RemoteTestLink(context: Context) : Closeable {
     }
 
     private suspend fun receiveFile(connected: Connection, stream: computer.iroh.BiStream) {
+        operations.update { it + 1 }
         try {
             stream.use { bi ->
                 bi.recv().use { receiving ->
@@ -298,10 +378,14 @@ class RemoteTestLink(context: Context) : Closeable {
             throw CancellationException()
         } catch (e: Exception) {
             mutable.value = mutable.value.copy(transfer = "Receive interrupted: ${e.javaClass.simpleName}. Reconnect to resume.")
+        } finally {
+            operations.update { it - 1 }
         }
     }
 
     private suspend fun stopCurrent() {
+        connectJob?.cancel()
+        sendJob?.cancel()
         monitor?.cancel()
         acceptor?.cancel()
         streamAcceptor?.cancel()

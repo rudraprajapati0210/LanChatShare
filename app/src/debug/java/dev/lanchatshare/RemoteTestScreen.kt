@@ -37,8 +37,7 @@ import dev.lanchatshare.connectivity.RemoteTestLink
 
 @Composable internal fun RemoteTestScreen() {
     val context = LocalContext.current
-    val link = remember { RemoteTestLink(context) }
-    DisposableEffect(link) { onDispose { link.close() } }
+    val link = remember { RemoteSession.open(context) }
     val state by link.state.collectAsStateWithLifecycle()
     var peerCode by remember { mutableStateOf("") }
     var relayUrl by remember { mutableStateOf("") }

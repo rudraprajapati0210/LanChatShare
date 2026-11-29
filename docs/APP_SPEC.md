@@ -310,7 +310,7 @@ Every phase ends with: tests pass, committed, PROGRESS LOG updated, and (where n
 ## PROGRESS LOG (the agent edits ONLY this section; keep it short and accurate)
 
 ```
-Last updated: 2026-11-29, Phase 3, remote sharing action made visible in APK 0.3.1
+Last updated: 2026-11-29, Phase 3, background lifecycle fix built in APK 0.3.2
 
 Phase status:
  1  Read repo and plan ........................ DONE
@@ -333,16 +333,19 @@ Current phase sub-steps (tick as you go):
  [x] Send one file over a single QUIC stream using a manifest and SHA-256
  [x] Persist receiver partial file and resume offset after process death
  [x] Build debug/release APKs and pass automated protocol checks
+ [x] Move remote link to a foreground service and retain it through navigation, Home and lock
+ [x] Persist sender file and peer code; retry from receiver offset after reconnection
+ [ ] Verify background progress and automatic resume on two real phones
  [ ] Confirm 1 GB kill-and-resume on two real phones
 
 Handoff note (what to do next, uncommitted work, anything I must know):
- Phase 2 owner screenshots on 2026-11-29 show Direct on mobile data (152 ms) and Wi-Fi (16 ms); see docs/RESULTS.md. Phase 3's first APK buried remote sending below the connection codes and its header Share files button opened LAN sharing. APK 0.3.1 moves Send file remotely to the top of Remote Test and removes that misleading header button; emulator screenshot and UI hierarchy verified it. Prior protocol tests: 23 passed. Device test instructions are in docs/RESULTS.md. Its 1 GB kill-and-resume result is required before Phase 4. Uncommitted work: none after this checkpoint commit.
+ Phase 2 owner screenshots on 2026-11-29 show Direct on mobile data (152 ms) and Wi-Fi (16 ms); see docs/RESULTS.md. Owner found APK 0.3.1 drops the connection and transfer when navigating away and does not resume. APK 0.3.2 moves the endpoint into a user-started foreground service, persists endpoint identity, peer ticket and sender file, and retries the saved offer. Twenty-four unit tests and debug/release builds pass. A one-emulator probe kept the endpoint service through Appearance, Home and lock and confirmed it starts again after force-stop and reopening; two-emulator transfer probing was limited by host memory and Android UI stalls. The two-phone background transfer and 1 GB kill-and-resume result remain owed before Phase 4. Uncommitted work: none after checkpoint commit.
 
 Decisions made (iroh version, binding used, hash algorithm, storage location, min SDK):
- Owner approved Phase 1 architecture on 2026-11-28. Official iroh Android AAR 1.2.0 pinned; min SDK 30; current LAN uses P-256 and SHA-256. Final external storage not decided.
+ Owner approved Phase 1 architecture on 2026-11-28. Official iroh Android AAR 1.2.0 pinned; min SDK 30; current LAN uses P-256 and SHA-256. Remote Test now uses Android's connectedDevice foreground-service type for a phone-to-phone network session; Android's dataSync type has a six-hour background quota on Android 15+. The debug endpoint key and outgoing payload are app-private and excluded from backup. Final external storage not decided.
 
 Open problems:
- Free iroh Community relays are rate-limited with no uptime guarantee; production free-service capacity remains unproven. Relay fallback and path changes were not exercised by the screenshots. Phase 3 one-stream transfer has not been run on real phones. On this Windows host, Gradle test workers need a process with quotes removed from PATH and --no-daemon.
+ Free iroh Community relays are rate-limited with no uptime guarantee; production free-service capacity remains unproven. Relay fallback and path changes were not exercised by the screenshots. APK 0.3.2 background transfer and automatic resume have not been run on real phones. Two concurrent API 37 emulators exhausted host memory, preventing an end-to-end emulator transfer. On this Windows host, Gradle test workers need a process with quotes removed from PATH and --no-daemon.
 
 Latest measured speeds (full table in docs/RESULTS.md):
  Phase 2 connection only: mobile data Direct 152 ms RTT; Wi-Fi Direct 16 ms RTT. No throughput measured.

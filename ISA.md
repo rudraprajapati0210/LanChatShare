@@ -33,6 +33,8 @@ You send a 1 GB file between the connected phones, kill the receiver, reconnect,
 - ISC-4: A real 1 GB cross-network kill-and-resume transfer arrives with a matching hash. Falsifier: the owner device test fails or has not been run.
 - ISC-5: Existing LAN behavior and tests remain intact. Falsifier: a baseline LAN test fails or a LAN route was replaced.
 - ISC-6: Remote Test clearly exposes the remote file action before the connection code and distinguishes it from the LAN-only Share files action. Falsifier: a connected phone's first screen has no visible remote send action or the header routes it to LAN sharing.
+- ISC-7: The remote endpoint and active transfer are owned by a foreground service, surviving navigation, Home, and lock screen while a user-enabled session remains active. Falsifier: leaving Remote Test closes the endpoint or stops transfer progress.
+- ISC-8: An interrupted outgoing transfer retains its staged bytes and automatically retries the same manifest after reconnection, resuming from the receiver's durable offset. Falsifier: reconnecting requires selecting and hashing the source again or restarts the payload at zero.
 
 ## Anti-criteria
 
@@ -49,7 +51,9 @@ You send a 1 GB file between the connected phones, kill the receiver, reconnect,
 | ISC-4 | Owner's 1 GB two-phone result, recorded in `docs/RESULTS.md` |
 | ISC-5 | `.\gradlew.bat testDebugUnitTest` and diff of LAN code |
 | ISC-6 | Inspect the phone layout and navigation; verify the debug APK version advances |
+| ISC-7 | Emulator navigation/Home/lock probe, service and notification state, active transfer probe |
+| ISC-8 | Persistence/retry tests and a two-device interruption result with nonzero resume offset |
 
 ## Status
 
-Phase 2 closed on 2026-11-29 using owner screenshots: Direct on mobile data (152 ms) and Wi-Fi (16 ms). Phase 3 transfer engine is built: 23 unit tests pass, including manifest bounds, durable resume, and corrupt/truncated rejection. The first Phase 3 APK hid its send action below long connection codes while the header's Share files button opened LAN sharing; ISC-6 records that missed usability check. Version 0.3.1 (code 4) fixes the screen: an emulator screenshot and UI hierarchy show the remote send action above the connection code and no LAN Share files header button. ISC-4 requires the real 1 GB kill-and-resume result before Phase 4 starts.
+Phase 2 closed on 2026-11-29 using owner screenshots: Direct on mobile data (152 ms) and Wi-Fi (16 ms). The owner then found that navigating away from Remote Test drops the link, stops sharing, and does not resume on reconnect. APK 0.3.2 moves the session into a foreground service and persists endpoint identity, the peer code and the sender payload. Twenty-four unit tests and a debug build pass; a one-emulator probe retained the same endpoint and foreground service through Appearance, Home and lock. A two-emulator transfer test was blocked by host memory and Android system UI stalls. Phase 3 remains built, awaiting real-device evidence for background progress, automatic nonzero-offset resume, and the 1 GB hash result. Phase 4 remains unopened.
