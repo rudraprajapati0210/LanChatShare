@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -43,6 +44,12 @@ import dev.lanchatshare.connectivity.RemoteTestLink
     var relayUrl by remember { mutableStateOf("") }
     val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
         result.contents?.let { peerCode = it }
+    }
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(link::sendFile)
+    }
+    val saveFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        uri?.let(link::saveReceived)
     }
     val qr = remember(state.code) {
         state.code.takeIf(String::isNotBlank)?.let { code ->
@@ -92,6 +99,20 @@ import dev.lanchatshare.connectivity.RemoteTestLink
             Text("Connected peer: " + state.peer)
             Text("Path: " + state.path)
             Text("RTT: " + (state.rttMs?.let { "$it ms" } ?: "Measuring…"))
+            Button(onClick = { pickFile.launch(arrayOf("*/*")) }) { Text("Send one file") }
+        }
+        if (state.transfer.isNotBlank()) {
+            Text(state.transfer, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            if (state.transferTotal > 0) {
+                LinearProgressIndicator(
+                    progress = { state.transferred.toFloat() / state.transferTotal.toFloat() },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text("${state.transferred / 1_000_000} / ${state.transferTotal / 1_000_000} MB")
+            }
+        }
+        if (state.receivedName.isNotBlank()) {
+            OutlinedButton(onClick = { saveFile.launch(state.receivedName) }) { Text("Save verified file") }
         }
 
         HorizontalDivider()

@@ -310,12 +310,12 @@ Every phase ends with: tests pass, committed, PROGRESS LOG updated, and (where n
 ## PROGRESS LOG (the agent edits ONLY this section; keep it short and accurate)
 
 ```
-Last updated: 2026-11-28, Phase 2, APK built and emulator-smoked
+Last updated: 2026-11-29, Phase 3, APK built and automated checks passed
 
 Phase status:
  1  Read repo and plan ........................ DONE
- 2  iroh connect .............................. BUILT, AWAITING MY TEST
- 3  One-stream transfer ....................... NOT STARTED
+ 2  iroh connect .............................. DONE
+ 3  One-stream transfer ....................... BUILT, AWAITING MY TEST
  4  Parallel chunks and benchmark ............. NOT STARTED
  5  Foreground service and network changes .... NOT STARTED
  6  Checkpoint (stop for my decision) ......... NOT STARTED
@@ -329,22 +329,23 @@ Phase status:
 14  Polish and final checks ................... NOT STARTED
 
 Current phase sub-steps (tick as you go):
- [x] Pin and resolve official iroh Android dependency
- [x] Build Remote Test connection-code and QR exchange
- [x] Implement live Direct/Relayed path and RTT with configurable relay
- [x] Pass debug/release builds and existing tests; prepare two-network device test
+ [x] Record Phase 2 cross-network connection and path/RTT screenshots
+ [x] Send one file over a single QUIC stream using a manifest and SHA-256
+ [x] Persist receiver partial file and resume offset after process death
+ [x] Build debug/release APKs and pass automated protocol checks
+ [ ] Confirm 1 GB kill-and-resume on two real phones
 
 Handoff note (what to do next, uncommitted work, anything I must know):
- Phase 1 approved by owner in chat on 2026-11-28. Debug and release APKs built; unit tests pass. Emulator opened Remote Test and displayed a ticket and QR. Two-phone different-network connection and path/RTT remain unverified. Next: record that result before DONE. Uncommitted work: none after this checkpoint commit.
+ Phase 2 owner screenshots on 2026-11-29 show Direct on mobile data (152 ms) and Wi-Fi (16 ms); see docs/RESULTS.md. Phase 3 debug/release APKs build and 23 unit tests pass. Device test instructions are in docs/RESULTS.md. Its 1 GB kill-and-resume result is required before Phase 4. Uncommitted work: none after this checkpoint commit.
 
 Decisions made (iroh version, binding used, hash algorithm, storage location, min SDK):
  Owner approved Phase 1 architecture on 2026-11-28. Official iroh Android AAR 1.2.0 pinned; min SDK 30; current LAN uses P-256 and SHA-256. Final external storage not decided.
 
 Open problems:
- Free iroh Community relays are rate-limited with no uptime guarantee; production free-service capacity remains unproven. Two-phone cross-network path result is owed. On this Windows host, Gradle test workers need a process with quotes removed from PATH and --no-daemon.
+ Free iroh Community relays are rate-limited with no uptime guarantee; production free-service capacity remains unproven. Relay fallback and path changes were not exercised by the screenshots. Phase 3 one-stream transfer has not been run on real phones. On this Windows host, Gradle test workers need a process with quotes removed from PATH and --no-daemon.
 
 Latest measured speeds (full table in docs/RESULTS.md):
- (none yet)
+ Phase 2 connection only: mobile data Direct 152 ms RTT; Wi-Fi Direct 16 ms RTT. No throughput measured.
 
 Server status (URL, ready or not):
  (unknown, ask the owner)
