@@ -20,4 +20,22 @@ class RemoteOutgoingStoreTest {
             assertNull(RemoteOutgoingStore(root).pending())
         } finally { root.deleteRecursively() }
     }
+
+    @Test fun eachBenchmarkRunGetsNewIdButResumeKeepsItsId() {
+        val root = Files.createTempDirectory("remote-benchmark").toFile()
+        try {
+            val bytes = ByteArray(100_000) { it.toByte() }
+            val tuning = TransferTuning(512 * 1024, 4)
+            val store = RemoteOutgoingStore(root)
+            val first = store.stage("peer123", "test.bin", bytes.inputStream(), tuning, benchmark = true)
+            val recovered = RemoteOutgoingStore(root).pending()!!
+            assertEquals(first.transferId, recovered.transferId)
+            assertEquals(tuning, recovered.tuning)
+            assertTrue(recovered.benchmark)
+            val second = store.stage("peer123", "test.bin", bytes.inputStream(), tuning, benchmark = true)
+            assertNotEquals(first.transferId, second.transferId)
+            store.clear(first)
+            assertEquals(second.transferId, store.pending()!!.transferId)
+        } finally { root.deleteRecursively() }
+    }
 }

@@ -310,13 +310,13 @@ Every phase ends with: tests pass, committed, PROGRESS LOG updated, and (where n
 ## PROGRESS LOG (the agent edits ONLY this section; keep it short and accurate)
 
 ```
-Last updated: 2026-11-29, Phase 3, background lifecycle fix built in APK 0.3.2
+Last updated: 2026-11-30, Phase 4 built; real-device matrix pending
 
 Phase status:
  1  Read repo and plan ........................ DONE
  2  iroh connect .............................. DONE
- 3  One-stream transfer ....................... BUILT, AWAITING MY TEST
- 4  Parallel chunks and benchmark ............. NOT STARTED
+ 3  One-stream transfer ....................... DONE
+ 4  Parallel chunks and benchmark ............. IN PROGRESS
  5  Foreground service and network changes .... NOT STARTED
  6  Checkpoint (stop for my decision) ......... NOT STARTED
  7  Identity, keys, server client ............. NOT STARTED
@@ -329,23 +329,21 @@ Phase status:
 14  Polish and final checks ................... NOT STARTED
 
 Current phase sub-steps (tick as you go):
- [x] Record Phase 2 cross-network connection and path/RTT screenshots
- [x] Send one file over a single QUIC stream using a manifest and SHA-256
- [x] Persist receiver partial file and resume offset after process death
- [x] Build debug/release APKs and pass automated protocol checks
- [x] Move remote link to a foreground service and retain it through navigation, Home and lock
- [x] Persist sender file and peer code; retry from receiver offset after reconnection
- [ ] Verify background progress and automatic resume on two real phones
- [ ] Confirm 1 GB kill-and-resume on two real phones
+ [x] Record owner-reported Phase 3 success and low-speed observation
+ [x] Implement parallel chunk streams, preallocation, verified resume bitmap and bounded memory
+ [x] Add live path/RTT/throughput/stream/chunk metrics and adjustable benchmark controls
+ [x] Pass all 29 unit tests and debug/release APK builds; check controls on emulator
+ [ ] Complete the real-device 1 GB matrix and compare measured throughput
+ [ ] Record owner measurements for Phase 4 DONE
 
 Handoff note (what to do next, uncommitted work, anything I must know):
- Phase 2 owner screenshots on 2026-11-29 show Direct on mobile data (152 ms) and Wi-Fi (16 ms); see docs/RESULTS.md. Owner found APK 0.3.1 drops the connection and transfer when navigating away and does not resume. APK 0.3.2 moves the endpoint into a user-started foreground service, persists endpoint identity, peer ticket and sender file, and retries the saved offer. Twenty-four unit tests and debug/release builds pass. A one-emulator probe kept the endpoint service through Appearance, Home and lock and confirmed it starts again after force-stop and reopening; two-emulator transfer probing was limited by host memory and Android UI stalls. The two-phone background transfer and 1 GB kill-and-resume result remain owed before Phase 4. Uncommitted work: none after checkpoint commit.
+ On 2026-11-30 the owner declared Phase 3 a success and reported speed a little low, without numeric throughput or file/hash details. Version 0.4.0 implements parallel chunks and benchmark controls; all 29 unit tests and APK builds pass, and the controls were checked on one emulator. Phase 4 is not DONE until the real-device matrix in docs/RESULTS.md demonstrates verified throughput and resume. Phase 5 foreground service and reconnection were partly implemented ahead of schedule in Phase 3.
 
 Decisions made (iroh version, binding used, hash algorithm, storage location, min SDK):
  Owner approved Phase 1 architecture on 2026-11-28. Official iroh Android AAR 1.2.0 pinned; min SDK 30; current LAN uses P-256 and SHA-256. Remote Test now uses Android's connectedDevice foreground-service type for a phone-to-phone network session; Android's dataSync type has a six-hour background quota on Android 15+. The debug endpoint key and outgoing payload are app-private and excluded from backup. Final external storage not decided.
 
 Open problems:
- Free iroh Community relays are rate-limited with no uptime guarantee; production free-service capacity remains unproven. Relay fallback and path changes were not exercised by the screenshots. APK 0.3.2 background transfer and automatic resume have not been run on real phones. Two concurrent API 37 emulators exhausted host memory, preventing an end-to-end emulator transfer. On this Windows host, Gradle test workers need a process with quotes removed from PATH and --no-daemon.
+ Free iroh Community relays are rate-limited with no uptime guarantee; production free-service capacity remains unproven. Relay fallback, path changes, and the Phase 4 speed/resume matrix have not been measured. Two concurrent API 37 emulators exhausted host memory, preventing an end-to-end emulator transfer. On this Windows host, Gradle test workers need a process with quotes removed from PATH and --no-daemon.
 
 Latest measured speeds (full table in docs/RESULTS.md):
  Phase 2 connection only: mobile data Direct 152 ms RTT; Wi-Fi Direct 16 ms RTT. No throughput measured.

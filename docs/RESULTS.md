@@ -11,12 +11,30 @@ Two phones connected across different networks using the Remote Test screen. The
 
 These results prove the cross-network handshake and visible path/RTT. No relay fallback, path change, transfer speed, or file verification was measured in this test.
 
-## Phase 3 — pending device result
+## Phase 3 — owner-reported success, 2026-11-30
 
-Owner result on 2026-11-29: remote connection speed was acceptable, but leaving Remote Test for Appearance disconnected the phones and stopped the transfer. Reconnecting did not resume it. No measured throughput or completed verified file was supplied. The required 1 GB kill-and-resume result remains open.
+The first 0.3.1 build disconnected when leaving Remote Test and did not resume. The 0.3.2 build moved the session to a foreground service and persisted the outgoing file. On 2026-11-30 the owner reported Phase 3 successful and said transfer speed was a little low. No numeric throughput, file size, or hash result was supplied, so those measurements remain unrecorded.
 
-1. Install the same version 0.3.2 debug APK on both phones. Put one on mobile data and the other on Wi-Fi, then open **Settings → Remote Test** on both.
-2. Connect by scanning or pasting the receiver's connection code on the sender. Select a 1 GB file using **Send file remotely**.
-3. While bytes are moving, navigate to Appearance, press Home, and lock both phones briefly. Return and confirm the same transfer progressed without selecting the file again.
-4. Once the receiver shows substantial progress in a second attempt, force-stop the receiving app in Android Settings, then reopen **Remote Test**. The sender's saved file should retry automatically when the link returns; confirm **Resuming** starts above zero without selecting the file again.
-5. Wait for **Verified**, then tap **Save verified file** on the receiver. Report the resume offset, final verification text, and whether the saved file opens. A sender **Receiver verified** result is also expected.
+Phase 4 benchmark results will be recorded below when measured.
+
+## Phase 4 — matrix pending
+
+Build 0.4.0 exposes **Benchmark controls** in Settings → Remote Test. Every run gets a fresh transfer ID, so repeating the same generated file measures the network again. The generated payload is deleted on the receiver after SHA-256 verification.
+
+1. Install the same 0.4.0 debug APK on both phones and connect them in Remote Test.
+2. Open **Benchmark controls**. Use 2 MB chunks and a 10 MB run once to confirm both screens show **Verified**.
+3. Choose **1000 MB**. Run the same network setup with 1, 2, 4, then 8 streams. Record the receiver's average and peak MB/s, path type and RTT for each. Each mobile-data run uses roughly 1 GB of data.
+4. Repeat the winning stream count on same Wi-Fi, Wi-Fi to mobile data, and both on mobile data. Toggle airplane mode and restart the receiving app mid-transfer in separate runs; record whether the bitmap resumes and the final SHA-256 verifies.
+5. If a direct and relayed path are both available, record the same 1000 MB run on each. A custom relay is optional; do not infer relay speed from a direct run.
+
+| Setup | Streams | Chunk size | Path | RTT | Average MB/s | Peak MB/s | Verified / resumed |
+|---|---:|---:|---|---:|---:|---:|---|
+| Same Wi-Fi | 1 | 2 MB | pending | pending | pending | pending | pending |
+| Same Wi-Fi | 2 | 2 MB | pending | pending | pending | pending | pending |
+| Same Wi-Fi | 4 | 2 MB | pending | pending | pending | pending | pending |
+| Same Wi-Fi | 8 | 2 MB | pending | pending | pending | pending | pending |
+| Wi-Fi to mobile data | winning count | 2 MB | pending | pending | pending | pending | pending |
+| Both on mobile data | winning count | 2 MB | pending | pending | pending | pending | pending |
+| Airplane-mode toggle | winning count | 2 MB | pending | pending | pending | pending | pending |
+| Receiver restart | winning count | 2 MB | pending | pending | pending | pending | pending |
+| Relayed, if observed | winning count | 2 MB | pending | pending | pending | pending | pending |

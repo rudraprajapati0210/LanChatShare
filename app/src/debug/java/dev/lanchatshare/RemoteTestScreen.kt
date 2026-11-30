@@ -6,13 +6,16 @@ import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -39,13 +42,18 @@ import dev.lanchatshare.connectivity.RemoteTestLink
     val context = LocalContext.current
     val link = remember { RemoteSession.open(context) }
     val state by link.state.collectAsStateWithLifecycle()
+    val active by link.activeOperations.collectAsStateWithLifecycle()
     var peerCode by remember { mutableStateOf("") }
     var relayUrl by remember { mutableStateOf("") }
+    var streamCount by remember { mutableIntStateOf(4) }
+    var chunkSize by remember { mutableIntStateOf(2 * 1024 * 1024) }
+    var benchmarkMB by remember { mutableIntStateOf(100) }
+    var showBenchmark by remember { mutableStateOf(false) }
     val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
         result.contents?.let { peerCode = it }
     }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let(link::sendFile)
+        uri?.let { link.sendFile(it, chunkSize, streamCount) }
     }
     val saveFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         uri?.let(link::saveReceived)
@@ -67,9 +75,64 @@ import dev.lanchatshare.connectivity.RemoteTestLink
                 Text(if (state.peer.isNotBlank()) "Connected · ${state.path}" else "Connect the two phones below, then send a file.")
                 Button(
                     onClick = { pickFile.launch(arrayOf("*/*")) },
-                    enabled = state.peer.isNotBlank(),
+                    enabled = state.peer.isNotBlank() && active == 0 && !state.transfer.startsWith("Preparing"),
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Send file remotely") }
+                TextButton(onClick = { showBenchmark = !showBenchmark }) {
+                    Text(if (showBenchmark) "Hide benchmark controls" else "Benchmark controls")
+                }
+                if (showBenchmark) {
+                Text("Streams", style = MaterialTheme.typography.titleMedium)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(1, 2, 4, 8).forEach { value ->
+                        FilterChip(streamCount == value, { streamCount = value }, { Text("$value") })
+                    }
+                }
+                Text("Chunk size", style = MaterialTheme.typography.titleMedium)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(512 * 1024, 1024 * 1024, 2 * 1024 * 1024, 4 * 1024 * 1024).forEach { value ->
+                        FilterChip(chunkSize == value, { chunkSize = value }, { Text(if (value < 1024 * 1024) "512 KB" else "${value / (1024 * 1024)} MB") })
+                    }
+                }
+                Text("Benchmark file", style = MaterialTheme.typography.titleMedium)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(10, 100, 1000).forEach { value ->
+                        FilterChip(benchmarkMB == value, { benchmarkMB = value }, { Text("$value MB") })
+                    }
+                }
+                OutlinedButton(
+                    onClick = { link.sendBenchmark(benchmarkMB, chunkSize, streamCount) },
+                    enabled = state.peer.isNotBlank() && active == 0 && !state.transfer.startsWith("Preparing"),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Run remote benchmark") }
+                }
+                if (state.transfer.isNotBlank()) {
+                    Text(state.transfer, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    if (state.transferTotal > 0) {
+                        LinearProgressIndicator(
+                            progress = { state.transferred.toFloat() / state.transferTotal.toFloat() },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text("${state.transferred / 1_000_000} / ${state.transferTotal / 1_000_000} MB · ${state.doneChunks}/${state.totalChunks} chunks")
+                        Text("${state.activeStreams}/${state.configuredStreams} streams · %.2f MB/s now · %.2f peak · %.2f average".format(state.rateMBps, state.peakMBps, state.averageMBps))
+                        if (state.rateHistory.size >= 2) {
+                            val colour = MaterialTheme.colorScheme.primary
+                            Canvas(Modifier.fillMaxWidth().height(64.dp)) {
+                                val values = state.rateHistory
+                                val top = maxOf(1.0, values.maxOrNull() ?: 1.0)
+                                values.zipWithNext().forEachIndexed { index, pair ->
+                                    val x1 = size.width * index / (values.size - 1)
+                                    val x2 = size.width * (index + 1) / (values.size - 1)
+                                    drawLine(colour, Offset(x1, size.height * (1 - pair.first / top).toFloat()),
+                                        Offset(x2, size.height * (1 - pair.second / top).toFloat()), strokeWidth = 3.dp.toPx())
+                                }
+                            }
+                        }
+                    }
+                }
+                if (state.receivedName.isNotBlank()) {
+                    OutlinedButton(onClick = { saveFile.launch(state.receivedName) }) { Text("Save verified file") }
+                }
             }
         }
         Text("This test uses the phone's internet. Mobile data charges may apply. Relayed links can be slower.")
@@ -109,19 +172,6 @@ import dev.lanchatshare.connectivity.RemoteTestLink
             Text("Connected peer: " + state.peer)
             Text("Path: " + state.path)
             Text("RTT: " + (state.rttMs?.let { "$it ms" } ?: "Measuring…"))
-        }
-        if (state.transfer.isNotBlank()) {
-            Text(state.transfer, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            if (state.transferTotal > 0) {
-                LinearProgressIndicator(
-                    progress = { state.transferred.toFloat() / state.transferTotal.toFloat() },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text("${state.transferred / 1_000_000} / ${state.transferTotal / 1_000_000} MB")
-            }
-        }
-        if (state.receivedName.isNotBlank()) {
-            OutlinedButton(onClick = { saveFile.launch(state.receivedName) }) { Text("Save verified file") }
         }
 
         HorizontalDivider()

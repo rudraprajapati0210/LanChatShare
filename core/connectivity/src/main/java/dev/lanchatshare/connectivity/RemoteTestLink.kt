@@ -13,7 +13,9 @@ import computer.iroh.presetN0
 import java.io.Closeable
 import java.net.URI
 import java.io.File
+import java.io.InputStream
 import java.security.SecureRandom
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -40,6 +42,15 @@ data class RemoteTestState(
     val transferred: Long = 0,
     val transferTotal: Long = 0,
     val receivedName: String = "",
+    val rateMBps: Double = 0.0,
+    val peakMBps: Double = 0.0,
+    val averageMBps: Double = 0.0,
+    val doneChunks: Int = 0,
+    val totalChunks: Int = 0,
+    val activeStreams: Int = 0,
+    val configuredStreams: Int = 0,
+    val chunkSize: Int = 0,
+    val rateHistory: List<Double> = emptyList(),
 )
 
 /** Temporary Phase 2 endpoint. The production account and contact identity are separate work. */
@@ -58,6 +69,7 @@ class RemoteTestLink(context: Context) : Closeable {
     private val appContext = context.applicationContext
     private val workDir = File(appContext.filesDir, "remote-test")
     private val outgoing = RemoteOutgoingStore(File(workDir, "outgoing"))
+    private val parallel = RemoteParallelTransfer(workDir)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutable = MutableStateFlow(RemoteTestState())
     val state = mutable.asStateFlow()
@@ -68,10 +80,43 @@ class RemoteTestLink(context: Context) : Closeable {
     private var monitor: Job? = null
     private var acceptor: Job? = null
     private var streamAcceptor: Job? = null
+    private var dataAcceptor: Job? = null
     private var lastReceived: File? = null
     private var connectJob: Job? = null
     private var sendJob: Job? = null
+    private val preparing = AtomicBoolean(false)
     private var desiredTicket = runCatching { File(workDir, "peer.ticket").takeIf { it.exists() }?.readText().orEmpty() }.getOrDefault("")
+    private var startedAt = 0L
+    private var sampleAt = 0L
+    private var sampleBytes = 0L
+    private var baseBytes = 0L
+    private var peak = 0.0
+
+    @Synchronized private fun updateProgress(item: ParallelProgress, offer: ParallelOffer) {
+        val now = System.nanoTime()
+        if (startedAt == 0L || item.bytes < sampleBytes) {
+            startedAt = now; sampleAt = now; sampleBytes = item.bytes; baseBytes = item.bytes; peak = 0.0
+        }
+        val elapsed = (now - startedAt).coerceAtLeast(1) / 1e9
+        var rate = mutable.value.rateMBps
+        var history = mutable.value.rateHistory
+        val window = (now - sampleAt) / 1e9
+        if (window >= 0.25) {
+            rate = ((item.bytes - sampleBytes).coerceAtLeast(0) / 1e6 / window)
+            peak = maxOf(peak, rate)
+            sampleAt = now; sampleBytes = item.bytes
+            history = (history + rate).takeLast(40)
+        }
+        mutable.value = mutable.value.copy(
+            transfer = "${item.stage} ${offer.manifest.name}",
+            transferred = item.bytes, transferTotal = item.total,
+            doneChunks = item.doneChunks, totalChunks = item.totalChunks,
+            activeStreams = item.activeStreams, configuredStreams = offer.streams, chunkSize = offer.chunkSize,
+            rateMBps = rate, peakMBps = peak,
+            averageMBps = ((item.bytes - baseBytes).coerceAtLeast(0) / 1e6 / elapsed),
+            rateHistory = history,
+        )
+    }
 
     init {
         IrohAndroid.installAndroidContext(appContext)
@@ -200,26 +245,77 @@ class RemoteTestLink(context: Context) : Closeable {
         }
     }
 
-    fun sendFile(uri: Uri) {
+    fun sendFile(uri: Uri, chunkSize: Int = 2 * 1024 * 1024, streams: Int = 4) {
+        if (!preparing.compareAndSet(false, true)) return
+        if (sendJob?.isActive == true) { preparing.set(false); return }
         scope.launch {
             val connected = connection ?: run {
                 mutable.value = mutable.value.copy(transfer = "Connect to a peer first.")
+                preparing.set(false)
                 return@launch
             }
             try {
+                val tuning = TransferTuning(chunkSize, streams)
                 mutable.value = mutable.value.copy(transfer = "Preparing file…", transferred = 0, transferTotal = 0)
                 val resolver = appContext.contentResolver
                 val rawName = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                     if (it.moveToFirst()) it.getString(0) else null
                 } ?: "Attachment"
                 val name = rawName.filter { it >= ' ' && it != '/' && it != '\\' }.take(200).ifBlank { "Attachment" }
-                val pending = outgoing.stage(connected.remoteId().toString(), name, resolver.openInputStream(uri)!!)
+                val pending = outgoing.stage(connected.remoteId().toString(), name, resolver.openInputStream(uri)!!, tuning)
                 mutable.value = mutable.value.copy(transfer = "Offering $name", transferTotal = pending.manifest.size)
                 connection?.let(::sendPending)
             } catch (_: CancellationException) {
                 throw CancellationException()
             } catch (e: Exception) {
                 mutable.value = mutable.value.copy(transfer = "Could not prepare file: ${e.javaClass.simpleName}")
+            } finally {
+                preparing.set(false)
+            }
+        }
+    }
+
+    fun sendBenchmark(megabytes: Int, chunkSize: Int, streams: Int) {
+        if (!preparing.compareAndSet(false, true)) return
+        if (sendJob?.isActive == true) { preparing.set(false); return }
+        scope.launch {
+            val connected = connection ?: run { preparing.set(false); return@launch }
+            try {
+                require(megabytes in setOf(10, 100, 1000))
+                val tuning = TransferTuning(chunkSize, streams)
+                mutable.value = mutable.value.copy(transfer = "Preparing $megabytes MB benchmark…", transferred = 0, transferTotal = 0)
+                val pattern = ByteArray(64 * 1024).also { java.util.Random(147).nextBytes(it) }
+                val input = object : InputStream() {
+                    var remaining = megabytes * 1_000_000L
+                    var cursor = 0
+                    override fun read(): Int {
+                        if (remaining == 0L) return -1
+                        remaining--
+                        return pattern[(cursor++ and 65535)].toInt() and 255
+                    }
+                    override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
+                        if (remaining == 0L) return -1
+                        val count = minOf(length.toLong(), remaining).toInt()
+                        var copied = 0
+                        while (copied < count) {
+                            val part = minOf(count - copied, pattern.size - (cursor and 65535))
+                            pattern.copyInto(bytes, offset + copied, cursor and 65535, (cursor and 65535) + part)
+                            cursor += part; copied += part
+                        }
+                        remaining -= count
+                        return count
+                    }
+                }
+                val name = "Remote benchmark $megabytes MB - ${streams} streams.bin"
+                val pending = outgoing.stage(connected.remoteId().toString(), name, input, tuning, benchmark = true)
+                mutable.value = mutable.value.copy(transfer = "Offering $name", transferTotal = pending.manifest.size)
+                connection?.let(::sendPending)
+            } catch (_: CancellationException) {
+                throw CancellationException()
+            } catch (e: Exception) {
+                mutable.value = mutable.value.copy(transfer = "Benchmark failed to prepare: ${e.javaClass.simpleName}")
+            } finally {
+                preparing.set(false)
             }
         }
     }
@@ -232,7 +328,18 @@ class RemoteTestLink(context: Context) : Closeable {
             try {
                 val manifest = pending.manifest
                 mutable.value = mutable.value.copy(transfer = "Offering ${manifest.name}", transferTotal = manifest.size)
-                connected.openBi().use { stream ->
+                if (pending.tuning != null) {
+                    val offer = ParallelOffer(manifest, pending.tuning.chunkSize, pending.tuning.streams, pending.transferId, pending.benchmark)
+                    synchronized(this@RemoteTestLink) { startedAt = 0L; sampleAt = 0L; sampleBytes = 0L; baseBytes = 0L; peak = 0.0 }
+                    mutable.value = mutable.value.copy(rateHistory = emptyList(), rateMBps = 0.0, peakMBps = 0.0, averageMBps = 0.0)
+                    val verified = parallel.send(connected, pending) { updateProgress(it, offer) }
+                    if (verified) outgoing.clear(pending)
+                    mutable.value = mutable.value.copy(
+                        transfer = if (verified) "Receiver verified ${manifest.name} (SHA-256 matches)" else "Receiver rejected ${manifest.name}: hash mismatch",
+                        activeStreams = 0, rateMBps = 0.0,
+                        peakMBps = maxOf(mutable.value.peakMBps, mutable.value.averageMBps),
+                    )
+                } else connected.openBi().use { stream ->
                     stream.send().use { sending ->
                         stream.recv().use { receiving ->
                             sending.writeAll(manifest.encode())
@@ -267,6 +374,7 @@ class RemoteTestLink(context: Context) : Closeable {
                 throw CancellationException()
             } catch (e: Exception) {
                 mutable.value = mutable.value.copy(transfer = "Transfer interrupted: ${e.javaClass.simpleName}. Retrying saved file after reconnection.")
+                if (pending.tuning != null) connected.close()
             } finally {
                 operations.update { it - 1 }
                 synchronized(this@RemoteTestLink) {
@@ -298,6 +406,7 @@ class RemoteTestLink(context: Context) : Closeable {
     @Synchronized private fun select(connected: Connection) {
         monitor?.cancel()
         streamAcceptor?.cancel()
+        dataAcceptor?.cancel()
         sendJob?.cancel()
         sendJob = null
         connection?.close()
@@ -325,6 +434,16 @@ class RemoteTestLink(context: Context) : Closeable {
                 launch { receiveFile(connected, stream) }
             }
         }
+        dataAcceptor = scope.launch {
+            while (isActive && connection === connected) {
+                val stream = try { connected.acceptUni() } catch (_: Exception) { break }
+                launch {
+                    try { stream.use { parallel.receiveData(connected.remoteId().toString(), it) } }
+                    catch (_: CancellationException) { throw CancellationException() }
+                    catch (_: Exception) { /* Invalid data stream leaves the connection available. */ }
+                }
+            }
+        }
         sendPending(connected)
         scope.launch {
             connected.closed()
@@ -342,7 +461,23 @@ class RemoteTestLink(context: Context) : Closeable {
             stream.use { bi ->
                 bi.recv().use { receiving ->
                     bi.send().use { sending ->
-                        val prefix = receiving.readExact(6u)
+                        val magic = receiving.readExact(4u)
+                        if (java.nio.ByteBuffer.wrap(magic).int == PARALLEL_MAGIC) {
+                            synchronized(this@RemoteTestLink) { startedAt = 0L; sampleAt = 0L; sampleBytes = 0L; baseBytes = 0L; peak = 0.0 }
+                            mutable.value = mutable.value.copy(rateHistory = emptyList(), rateMBps = 0.0, peakMBps = 0.0, averageMBps = 0.0)
+                            parallel.receiveControl(connected.remoteId().toString(), magic, receiving, sending,
+                                { item, offer -> updateProgress(item, offer) },
+                                { file, name, benchmark ->
+                                    lastReceived = if (benchmark) null else file
+                                    mutable.value = mutable.value.copy(
+                                        transfer = if (benchmark) "Verified $name: SHA-256 matches. Benchmark file removed."
+                                            else "Verified $name: SHA-256 matches. Saved in app storage.",
+                                        receivedName = if (benchmark) "" else name, activeStreams = 0,
+                                    )
+                                })
+                            return@use
+                        }
+                        val prefix = magic + receiving.readExact(2u)
                         val nameLength = java.nio.ByteBuffer.wrap(prefix, 4, 2).short.toInt() and 0xffff
                         require(nameLength in 1..400)
                         val manifest = RemoteFileManifest.decode(prefix + receiving.readExact((nameLength + 40).toUInt()))
@@ -389,6 +524,7 @@ class RemoteTestLink(context: Context) : Closeable {
         monitor?.cancel()
         acceptor?.cancel()
         streamAcceptor?.cancel()
+        dataAcceptor?.cancel()
         connection?.close()
         connection = null
         endpoint?.let { old ->
