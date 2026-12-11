@@ -2,7 +2,7 @@
 ktor = "3.6.1"
 agp = "9.5.2"
 kotlin = "2.4.21"
-hilt = "2.60.1"
+hilt = "2.61"
 [plugins]
 app = { id = "com.android.application", version.ref = "agp" }
 library = { id = "com.android.library", version.ref = "agp" }
