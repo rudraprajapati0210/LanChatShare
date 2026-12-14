@@ -1,5 +1,5 @@
 ---
-principal_stated_goal: "Phase 3 is a success; improve low transfer speed and complete Phase 4"
+principal_stated_goal: "okay now i have checked the phase 4 and transfer speed is okay not too fast so improve on that , the 1gb test is passed and now move onto next phase 5"
 phase: climbing
 progress: true
 ---
@@ -17,7 +17,7 @@ L2: You can measure and improve large-file speed across networks while preservin
 - The benchmark shows average and peak speed and which path and settings produced them.
 - Existing LAN chat and file sharing remain intact.
 
-L1: The full Public mode in `docs/APP_SPEC.md` combines verified remote identity, contacts, chat, and resumable file sharing. Phases 1–6 prove the remote transport and its speed first. This run covers Phase 4 after the owner's Phase 3 success report.
+L1: The full Public mode in `docs/APP_SPEC.md` combines verified remote identity, contacts, chat, and resumable file sharing. Phases 1–6 prove the remote transport and its speed first. This run covers Phase 5 and transfer overhead after the owner's Phase 4 1 GB pass.
 
 ## Vision
 
@@ -34,6 +34,12 @@ You can compare 1, 2, 4 and 8 streams on the same 1 GB file and see whether para
 - ISC-5: The section 11 matrix has actual 1 GB measurements, including stream-count comparisons, and identifies the bottleneck for slow cases. Falsifier: measurements are absent or inferred from build tests.
 - ISC-6: Existing LAN behavior and tests remain intact. Falsifier: baseline tests fail or a LAN route was replaced.
 
+### Phase 5: Network changes and transfer overhead
+
+- ISC-7: Remote transfers keep their foreground session and recover automatically when Android restores a network. Falsifier: Wi-Fi to mobile data or airplane-mode recovery requires reopening Remote Test or re-entering a code.
+- ISC-8: A resumed transfer preserves its verified chunks and completes with the offered SHA-256. Falsifier: overlapping connection attempts write to the same partial file or a network switch loses its verified data.
+- ISC-9: Transfer workers reuse their full-size send buffers and receiver progress uses cumulative counters. Falsifier: a new full chunk buffer is needed for every full-size send or each receiver progress update rescans the entire chunk set.
+
 ## Anti-criteria
 
 - Phase 4 does not add accounts, directory server calls or remote chat.
@@ -49,7 +55,12 @@ You can compare 1, 2, 4 and 8 streams on the same 1 GB file and see whether para
 | ISC-4 | Emulator UI check of benchmark controls and live metrics |
 | ISC-5 | Owner's real-device matrix in `docs/RESULTS.md` |
 | ISC-6 | `.\gradlew.bat testDebugUnitTest` and LAN diff |
+| ISC-7 | Debug APK build and device test with Wi-Fi to mobile data and airplane mode during transfer |
+| ISC-8 | Store resume and verification tests, then verified device transfer after switching networks |
+| ISC-9 | Counter and journal regression tests, worker inspection, then equivalent 1 GB throughput comparison |
 
 ## Status
 
 Phase 3 was reported successful by the owner on 2026-11-30, with speed described as a little low. Version 0.4.0 implements ISC-1 through ISC-4 and preserves the legacy protocol for ISC-3. All 29 repository unit tests pass; debug and release APK builds pass, and the final debug APK installs on one API 37 emulator. The benchmark controls were inspected there. ISC-5 remains open: there is no two-phone 1 GB throughput or interruption measurement, so no speed gain is claimed. ISC-6 has a passing unit-test baseline; a real LAN regression check remains unmeasured.
+
+On 2026-12-14 the owner reported a successful 1 GB transfer and directed the work to Phase 5. ISC-5 still has no numeric comparison. Version 0.5.0 adds network-aware reconnection and reduces transfer overhead. The debug APK built and all 29 unit tests passed, including resumed-byte and duplicate-chunk assertions. Phase 5 network handoff and throughput acceptance remain pending real-device evidence.

@@ -5,10 +5,13 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import computer.iroh.Connection
 import computer.iroh.Endpoint
+import computer.iroh.EndpointAddr
+import computer.iroh.EndpointId
 import computer.iroh.EndpointOptions
 import computer.iroh.EndpointTicket
 import computer.iroh.IrohAndroid
 import computer.iroh.RelayMode
+import computer.iroh.Side
 import computer.iroh.presetN0
 import java.io.Closeable
 import java.net.URI
@@ -23,12 +26,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 
 data class RemoteTestState(
@@ -75,8 +82,9 @@ class RemoteTestLink(context: Context) : Closeable {
     val state = mutable.asStateFlow()
     private val operations = MutableStateFlow(0)
     val activeOperations = operations.asStateFlow()
-    private var endpoint: Endpoint? = null
-    private var connection: Connection? = null
+    @Volatile private var endpoint: Endpoint? = null
+    @Volatile private var connection: Connection? = null
+    private val routeChanged = Channel<Unit>(Channel.CONFLATED)
     private var monitor: Job? = null
     private var acceptor: Job? = null
     private var streamAcceptor: Job? = null
@@ -85,7 +93,7 @@ class RemoteTestLink(context: Context) : Closeable {
     private var connectJob: Job? = null
     private var sendJob: Job? = null
     private val preparing = AtomicBoolean(false)
-    private var desiredTicket = runCatching { File(workDir, "peer.ticket").takeIf { it.exists() }?.readText().orEmpty() }.getOrDefault("")
+    @Volatile private var desiredTicket = runCatching { File(workDir, "peer.ticket").takeIf { it.exists() }?.readText().orEmpty() }.getOrDefault("")
     private var startedAt = 0L
     private var sampleAt = 0L
     private var sampleBytes = 0L
@@ -120,7 +128,25 @@ class RemoteTestLink(context: Context) : Closeable {
 
     init {
         IrohAndroid.installAndroidContext(appContext)
+        scope.launch {
+            defaultNetworkChanges(appContext).distinctUntilChanged().collectLatest { network ->
+                routeChanged.trySend(Unit)
+                val connected = connection ?: return@collectLatest
+                if (operations.value == 0) return@collectLatest
+                val transferred = mutable.value.transferred
+                // Give iroh time to migrate the existing connection before retrying the offer.
+                delay(8_000)
+                if (connection === connected && operations.value > 0 && mutable.value.transferred == transferred) {
+                    mutable.update { it.copy(status = if (network == null) "Waiting for network…" else "Reconnecting…") }
+                    closeTransport(connected)
+                }
+            }
+        }
         start()
+    }
+
+    private fun closeTransport(connected: Connection) {
+        runCatching { connected.close(0L, byteArrayOf()) }
     }
 
     fun start(relayUrl: String = "") {
@@ -151,7 +177,7 @@ class RemoteTestLink(context: Context) : Closeable {
                                 incoming.use { request ->
                                     request.accept().use { accepting ->
                                         val received = accepting.connect()
-                                        select(received)
+                                        select(received, bound)
                                     }
                                 }
                             } catch (_: CancellationException) {
@@ -182,7 +208,7 @@ class RemoteTestLink(context: Context) : Closeable {
         }
     }
 
-    fun connect(code: String) {
+    @Synchronized fun connect(code: String) {
         val value = code.trim()
         if (runCatching { EndpointTicket.fromString(value).close() }.isFailure) {
             mutable.value = mutable.value.copy(status = "Invalid connection code", busy = false)
@@ -202,7 +228,7 @@ class RemoteTestLink(context: Context) : Closeable {
             return
         }
         desiredTicket = value
-        connection?.close()
+        connection?.let(::closeTransport)
         connection = null
         mutable.value = mutable.value.copy(status = "Connecting…", busy = true)
         reconnect()
@@ -220,26 +246,47 @@ class RemoteTestLink(context: Context) : Closeable {
         return bytes
     }
 
-    private fun reconnect() {
+    @Synchronized private fun reconnect() {
         connectJob?.cancel()
-        if (desiredTicket.isBlank()) return
         connectJob = scope.launch {
+            var useDiscovery = false
             while (isActive) {
                 val local = endpoint
-                if (local == null || connection != null) { delay(1000); continue }
+                if (local == null || connection != null) {
+                    useDiscovery = false
+                    withTimeoutOrNull(1_000) { routeChanged.receive() }
+                    continue
+                }
+                val ticketText = desiredTicket
+                val pendingPeer = if (ticketText.isBlank()) outgoing.pending()?.peerId else null
+                if (ticketText.isBlank() && pendingPeer == null) {
+                    withTimeoutOrNull(3_000) { routeChanged.receive() }
+                    continue
+                }
                 try {
-                    EndpointTicket.fromString(desiredTicket).use { ticket ->
-                        val address = ticket.endpointAddr()
-                        val expected = address.id().toString()
-                        val connected = withTimeout(30_000) { local.connect(address, alpn) }
-                        check(connected.remoteId().toString() == expected)
-                        select(connected)
+                    val ticket = ticketText.takeIf { it.isNotBlank() }?.let(EndpointTicket::fromString)
+                    ticket.use {
+                        val address = if (ticket != null) ticket.endpointAddr() else
+                            EndpointId.fromString(requireNotNull(pendingPeer)).use { EndpointAddr(it, null, emptyList()) }
+                        address.use {
+                            val expected = address.id().use { it.toString() }
+                            val connected = withTimeoutOrNull(12_000) {
+                                if (useDiscovery && ticket != null) {
+                                    address.id().use { id ->
+                                        EndpointAddr(id, address.relayUrl(), emptyList()).use { local.connect(it, alpn) }
+                                    }
+                                } else local.connect(address, alpn)
+                            } ?: error("Connection timed out")
+                            if (connected.remoteId().use { it.toString() } == expected) select(connected, local)
+                            else { closeTransport(connected); connected.close() }
+                        }
                     }
                 } catch (_: CancellationException) {
                     throw CancellationException()
                 } catch (_: Exception) {
+                    useDiscovery = !useDiscovery
                     mutable.value = mutable.value.copy(status = "Reconnecting…", busy = false)
-                    delay(3000)
+                    withTimeoutOrNull(3_000) { routeChanged.receive() }
                 }
             }
         }
@@ -337,6 +384,7 @@ class RemoteTestLink(context: Context) : Closeable {
                     mutable.value = mutable.value.copy(
                         transfer = if (verified) "Receiver verified ${manifest.name} (SHA-256 matches)" else "Receiver rejected ${manifest.name}: hash mismatch",
                         activeStreams = 0, rateMBps = 0.0,
+                        doneChunks = if (verified) offer.totalChunks else mutable.value.doneChunks,
                         peakMBps = maxOf(mutable.value.peakMBps, mutable.value.averageMBps),
                     )
                 } else connected.openBi().use { stream ->
@@ -374,14 +422,14 @@ class RemoteTestLink(context: Context) : Closeable {
                 throw CancellationException()
             } catch (e: Exception) {
                 mutable.value = mutable.value.copy(transfer = "Transfer interrupted: ${e.javaClass.simpleName}. Retrying saved file after reconnection.")
-                if (pending.tuning != null) connected.close()
+                closeTransport(connected)
             } finally {
                 operations.update { it - 1 }
                 synchronized(this@RemoteTestLink) {
                     if (sendJob === coroutineContext[Job]) sendJob = null
                 }
-                if (connection === connected && outgoing.pending() != null) {
-                    scope.launch { delay(2000); if (connection === connected) sendPending(connected) }
+                if (outgoing.pending() != null) {
+                    scope.launch { delay(2000); connection?.let(::sendPending) }
                 }
             }
         }
@@ -403,16 +451,31 @@ class RemoteTestLink(context: Context) : Closeable {
         }
     }
 
-    @Synchronized private fun select(connected: Connection) {
+    @Synchronized private fun select(connected: Connection, source: Endpoint) {
+        if (endpoint !== source) {
+            closeTransport(connected)
+            connected.close()
+            return
+        }
+        val previous = connection
+        val remoteId = connected.remoteId().use { it.toString() }
+        if (previous != null && previous.closeReason() == null && previous.remoteId().use { it.toString() } == remoteId) {
+            // Both peers can dial after a handoff. Both sides choose the same connection.
+            val preferred = if (source.id().use { it.toString() } < remoteId) Side.CLIENT else Side.SERVER
+            if (previous.side() == preferred || connected.side() != preferred) {
+                closeTransport(connected)
+                connected.close()
+                return
+            }
+        }
         monitor?.cancel()
         streamAcceptor?.cancel()
         dataAcceptor?.cancel()
         sendJob?.cancel()
-        sendJob = null
-        connection?.close()
+        connection?.let(::closeTransport)
         connection = connected
         mutable.value = mutable.value.copy(
-            status = "Connected", peer = connected.remoteId().toString(), busy = false,
+            status = "Connected", peer = remoteId, busy = false,
         )
         monitor = scope.launch {
             while (isActive && connection === connected) {
@@ -438,7 +501,7 @@ class RemoteTestLink(context: Context) : Closeable {
             while (isActive && connection === connected) {
                 val stream = try { connected.acceptUni() } catch (_: Exception) { break }
                 launch {
-                    try { stream.use { parallel.receiveData(connected.remoteId().toString(), it) } }
+                    try { stream.use { parallel.receiveData(connected.stableId(), it) } }
                     catch (_: CancellationException) { throw CancellationException() }
                     catch (_: Exception) { /* Invalid data stream leaves the connection available. */ }
                 }
@@ -446,11 +509,20 @@ class RemoteTestLink(context: Context) : Closeable {
         }
         sendPending(connected)
         scope.launch {
-            connected.closed()
-            if (connection === connected) {
-                monitor?.cancel()
-                connection = null
-                mutable.value = mutable.value.copy(status = "Disconnected", peer = "", path = "", rttMs = null)
+            try {
+                connected.closed()
+            } finally {
+                synchronized(this@RemoteTestLink) {
+                    if (connection === connected) {
+                        monitor?.cancel()
+                        streamAcceptor?.cancel()
+                        dataAcceptor?.cancel()
+                        connection = null
+                        mutable.update { it.copy(status = "Disconnected", peer = "", path = "", rttMs = null, rateMBps = 0.0, activeStreams = 0) }
+                        routeChanged.trySend(Unit)
+                    }
+                }
+                connected.close()
             }
         }
     }
@@ -465,7 +537,7 @@ class RemoteTestLink(context: Context) : Closeable {
                         if (java.nio.ByteBuffer.wrap(magic).int == PARALLEL_MAGIC) {
                             synchronized(this@RemoteTestLink) { startedAt = 0L; sampleAt = 0L; sampleBytes = 0L; baseBytes = 0L; peak = 0.0 }
                             mutable.value = mutable.value.copy(rateHistory = emptyList(), rateMBps = 0.0, peakMBps = 0.0, averageMBps = 0.0)
-                            parallel.receiveControl(connected.remoteId().toString(), magic, receiving, sending,
+                            parallel.receiveControl(connected.remoteId().use { it.toString() }, connected.stableId(), magic, receiving, sending,
                                 { item, offer -> updateProgress(item, offer) },
                                 { file, name, benchmark ->
                                     lastReceived = if (benchmark) null else file
@@ -525,7 +597,7 @@ class RemoteTestLink(context: Context) : Closeable {
         acceptor?.cancel()
         streamAcceptor?.cancel()
         dataAcceptor?.cancel()
-        connection?.close()
+        connection?.let(::closeTransport)
         connection = null
         endpoint?.let { old ->
             endpoint = null

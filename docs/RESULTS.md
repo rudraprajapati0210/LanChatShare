@@ -15,9 +15,9 @@ These results prove the cross-network handshake and visible path/RTT. No relay f
 
 The first 0.3.1 build disconnected when leaving Remote Test and did not resume. The 0.3.2 build moved the session to a foreground service and persisted the outgoing file. On 2026-11-30 the owner reported Phase 3 successful and said transfer speed was a little low. No numeric throughput, file size, or hash result was supplied, so those measurements remain unrecorded.
 
-Phase 4 benchmark results will be recorded below when measured.
+## Phase 4 — 1 GB pass reported, 2026-12-14
 
-## Phase 4 — matrix pending
+The owner reported that the 1 GB transfer passed and described the speed as acceptable but not particularly fast. No MB/s, stream count, network setup or interruption result was supplied for that run. The report advances the work to Phase 5. The detailed settings comparison below remains unmeasured.
 
 Build 0.4.0 exposes **Benchmark controls** in Settings → Remote Test. Every run gets a fresh transfer ID, so repeating the same generated file measures the network again. The generated payload is deleted on the receiver after SHA-256 verification.
 
@@ -38,3 +38,7 @@ Build 0.4.0 exposes **Benchmark controls** in Settings → Remote Test. Every ru
 | Airplane-mode toggle | winning count | 2 MB | pending | pending | pending | pending | pending |
 | Receiver restart | winning count | 2 MB | pending | pending | pending | pending | pending |
 | Relayed, if observed | winning count | 2 MB | pending | pending | pending | pending | pending |
+
+## Phase 5 — network handoff validation pending
+
+With 0.5.0 on both phones, start a transfer and let several chunks arrive. For one run switch Wi-Fi to mobile data during the transfer. For another, enable airplane mode mid-transfer and disable it after a brief interruption. Record whether the transfer continues automatically and finishes with a matching SHA-256. Compare 0.4.0 and 0.5.0 on the same 1 GB payload, path and settings before attributing a speed difference to the new build.

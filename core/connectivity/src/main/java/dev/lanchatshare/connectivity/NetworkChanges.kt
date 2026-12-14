@@ -22,6 +22,17 @@ internal fun networkChanges(context: Context) = callbackFlow {
     awaitClose { downstream.cancel(); manager.unregisterNetworkCallback(callback) }
 }.conflate()
 
+internal fun defaultNetworkChanges(context: Context) = callbackFlow<Network?> {
+    val manager = context.getSystemService(ConnectivityManager::class.java)
+    val callback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) { trySend(network) }
+        override fun onLost(network: Network) { trySend(null) }
+    }
+    trySend(manager.activeNetwork)
+    manager.registerDefaultNetworkCallback(callback)
+    awaitClose { manager.unregisterNetworkCallback(callback) }
+}.conflate()
+
 internal class ReconnectDelay {
     private var failures = 0
     var next = 0L

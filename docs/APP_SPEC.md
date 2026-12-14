@@ -310,14 +310,14 @@ Every phase ends with: tests pass, committed, PROGRESS LOG updated, and (where n
 ## PROGRESS LOG (the agent edits ONLY this section; keep it short and accurate)
 
 ```
-Last updated: 2026-11-30, Phase 4 built; real-device matrix pending
+Last updated: 2026-12-14, Phase 5 in progress
 
 Phase status:
  1  Read repo and plan ........................ DONE
  2  iroh connect .............................. DONE
  3  One-stream transfer ....................... DONE
- 4  Parallel chunks and benchmark ............. IN PROGRESS
- 5  Foreground service and network changes .... NOT STARTED
+ 4  Parallel chunks and benchmark ............. 1 GB PASS REPORTED; ADVANCED
+ 5  Foreground service and network changes .... IN PROGRESS
  6  Checkpoint (stop for my decision) ......... NOT STARTED
  7  Identity, keys, server client ............. NOT STARTED
  8  First launch and LAN/Public shell ......... NOT STARTED
@@ -329,15 +329,13 @@ Phase status:
 14  Polish and final checks ................... NOT STARTED
 
 Current phase sub-steps (tick as you go):
- [x] Record owner-reported Phase 3 success and low-speed observation
- [x] Implement parallel chunk streams, preallocation, verified resume bitmap and bounded memory
- [x] Add live path/RTT/throughput/stream/chunk metrics and adjustable benchmark controls
- [x] Pass all 29 unit tests and debug/release APK builds; check controls on emulator
- [ ] Complete the real-device 1 GB matrix and compare measured throughput
- [ ] Record owner measurements for Phase 4 DONE
+ [x] Record the Phase 4 owner-reported 1 GB pass
+ [x] Add route-aware recovery and reduce transfer overhead
+ [x] Build the 0.5.0 debug APK and pass all 29 unit tests
+ [ ] Record verified Wi-Fi/mobile and airplane-mode handoffs and compare measured throughput
 
 Handoff note (what to do next, uncommitted work, anything I must know):
- On 2026-11-30 the owner declared Phase 3 a success and reported speed a little low, without numeric throughput or file/hash details. Version 0.4.0 implements parallel chunks and benchmark controls; all 29 unit tests and APK builds pass, and the controls were checked on one emulator. Phase 4 is not DONE until the real-device matrix in docs/RESULTS.md demonstrates verified throughput and resume. Phase 5 foreground service and reconnection were partly implemented ahead of schedule in Phase 3.
+ The owner reported a Phase 4 1 GB pass and requested that Phase 5 begin. Phase 5 builds on the foreground service introduced in Phase 3. Device handoff and throughput comparison remain open in docs/RESULTS.md.
 
 Decisions made (iroh version, binding used, hash algorithm, storage location, min SDK):
  Owner approved Phase 1 architecture on 2026-11-28. Official iroh Android AAR 1.2.0 pinned; min SDK 30; current LAN uses P-256 and SHA-256. Remote Test now uses Android's connectedDevice foreground-service type for a phone-to-phone network session; Android's dataSync type has a six-hour background quota on Android 15+. The debug endpoint key and outgoing payload are app-private and excluded from backup. Final external storage not decided.

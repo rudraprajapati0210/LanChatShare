@@ -32,16 +32,23 @@ class RemoteChunksTest {
             }
             RemoteChunkStore(root, "peer1", offer).use { store ->
                 assertEquals(listOf(0, 2), missingChunks(store.bitmap(), offer.totalChunks))
+                assertEquals(1, store.doneChunks())
+                assertEquals(offer.chunkSize.toLong(), store.receivedBytes())
             }
             val partial = root.walkTopDown().first { it.name.endsWith(".partial") }
             RandomAccessFile(partial, "rw").use { it.seek(offer.chunkSize.toLong()); it.writeByte(7) }
             RemoteChunkStore(root, "peer1", offer).use { store ->
                 assertEquals(listOf(0, 1, 2), missingChunks(store.bitmap(), offer.totalChunks))
+                assertEquals(0L, store.receivedBytes())
                 for (index in listOf(2, 0, 1)) {
                     val start = index * offer.chunkSize
                     val chunk = bytes.copyOfRange(start, start + offer.chunkLength(index))
                     assertTrue(store.write(index, chunk, sha256(chunk)))
+                    val received = store.receivedBytes()
+                    assertTrue(store.write(index, chunk, sha256(chunk)))
+                    assertEquals(received, store.receivedBytes())
                 }
+                assertEquals(bytes.size.toLong(), store.receivedBytes())
                 assertTrue(store.verifyAndComplete())
                 assertArrayEquals(bytes, store.completed.readBytes())
             }
