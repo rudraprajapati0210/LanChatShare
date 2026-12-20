@@ -97,13 +97,46 @@ private val destinations = listOf("Chats", "Nearby", "Library", "Settings")
         val wide = maxWidth >= 600.dp
         val select: (String) -> Unit = { section = it; detail = ""; sharing = false }
         Row {
-            if (wide) NavigationRail { Destinations { name, icon, label -> NavigationRailItem(selected = section == name, onClick = { select(name) }, icon = icon, label = label) } }
+            if (wide) {
+                NavigationRail {
+                    destinations { name, icon, label ->
+                        NavigationRailItem(
+                            selected = section == name,
+                            onClick = { select(name) },
+                            icon = icon,
+                            label = label
+                        )
+                    }
+                }
+            }
             Column {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    if (sharing || detail.isNotEmpty()) TextButton(onClick = ::back) { Text("Back") }
-                    Text(if (page == "Conversation" && peer != null) peerLabel(peer, trusted) else page, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-                    if (!sharing && page != "Remote Test") FilledTonalButton(onClick = { sharing = true }) { Text("Share files") }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (sharing ||
+                        detail.isNotEmpty()
+                    ) {
+                        TextButton(onClick = ::back) { Text("Back") }
+                    }
+                    Text(
+                        if (page == "Conversation" &&
+                            peer != null
+                        ) {
+                            peerLabel(peer, trusted)
+                        } else {
+                            page
+                        },
+                        Modifier.weight(1f).semantics {
+                            heading()
+                        },
+                        style = MaterialTheme.typography.headlineSmall
+                    )
+                    if (!sharing &&
+                        page != "Remote Test"
+                    ) {
+                        FilledTonalButton(onClick = { sharing = true }) { Text("Share files") }
+                    }
                 }
                 if (trusted.isNotEmpty()) {
                     ChatAccess()
@@ -112,56 +145,146 @@ private val destinations = listOf("Chats", "Nearby", "Library", "Settings")
                 }
                 val move = dev.lanchatshare.design.LocalAppMotion.current
                 SharedTransitionLayout(Modifier.weight(1f).fillMaxWidth()) {
-                val shared = this
-                AnimatedContent(page,transitionSpec = {
-                    fadeIn(tween(if (move) 160 else 0)) togetherWith fadeOut(tween(if (move) 120 else 0))
-                },label = "Screen") { screen ->
-                    CompositionLocalProvider(LocalContactTransition provides if (move) ContactTransition(shared,this) else null) {
-                    when (screen) {
-                        "Share files" -> ShareScreen(trusted, trust.transfers, incoming, consumed, peer?.id.takeIf { detail == "Conversation" })
-                        "Nearby" -> NearbyScreen(profile, trust, openChat)
-                        "Conversation" -> peer?.let { contact -> dev.lanchatshare.design.LanTheme(contact.id) {
-                            Conversation(contact, trust, chat, { detail = "Chat appearance" }) { section = "Settings"; detail = "Network and hotspot" }
-                        } }
-                        "Chat appearance" -> AppearanceScreen(peerId)
-                        "Appearance" -> AppearanceScreen()
-                        "Chats" -> ChatList(trusted, trust, chat, openChat) { select("Nearby") }
-                        "Network and hotspot" -> NetworkSettings(chat)
-                        "Profile" -> NameForm(profile, busy, failed, save)
-                        "Notifications" -> NotificationSettings()
-                        "Diagnostics" -> Diagnostics { detail = "Benchmark" }
-                        "Benchmark" -> BenchmarkScreen(trusted,trust.transfers,chat)
-                        "Remote Test" -> RemoteTestScreen()
-                        "Library" -> LibraryScreen(trust.transfers,trusted)
-                        "Media quality" -> QualityPicker()
-                        "Settings" -> Column {
-                            TextButton(onClick = { detail = "Appearance" }) { Text("Appearance") }
-                            TextButton(onClick = { detail = "Notifications" }) { Text("Notifications and reachability") }
-                            TextButton(onClick = { detail = "Diagnostics" }) { Text("Diagnostics") }
-                            RemoteTestSetting { detail = "Remote Test" }
-                            TextButton(onClick = { detail = "Media quality" }) { Text("Media quality") }
-                            ListItem(headlineContent = { Text("Profile") }, supportingContent = { Text(profile.name) },
-                                modifier = Modifier.clickable { detail = "Profile" })
-                            ListItem(headlineContent = { Text("Network and hotspot") }, modifier = Modifier.clickable { detail = "Network and hotspot" })
-                            ListItem(headlineContent = { Text("About") }, modifier = Modifier.clickable { detail = "About" })
+                    val shared = this
+                    AnimatedContent(page, transitionSpec = {
+                        fadeIn(tween(if (move) 160 else 0)) togetherWith
+                            fadeOut(tween(if (move) 120 else 0))
+                    }, label = "Screen") { screen ->
+                        CompositionLocalProvider(
+                            LocalContactTransition provides
+                                if (move) ContactTransition(shared, this) else null
+                        ) {
+                            when (screen) {
+                                "Share files" -> ShareScreen(
+                                    trusted,
+                                    trust.transfers,
+                                    incoming,
+                                    consumed,
+                                    peer?.id.takeIf {
+                                        detail ==
+                                            "Conversation"
+                                    }
+                                )
+
+                                "Nearby" -> NearbyScreen(profile, trust, openChat)
+
+                                "Conversation" -> peer?.let { contact ->
+                                    dev.lanchatshare.design.LanTheme(contact.id) {
+                                        Conversation(contact, trust, chat, {
+                                            detail =
+                                                "Chat appearance"
+                                        }) {
+                                            section =
+                                                "Settings"
+                                            detail = "Network and hotspot"
+                                        }
+                                    }
+                                }
+
+                                "Chat appearance" -> AppearanceScreen(peerId)
+
+                                "Appearance" -> AppearanceScreen()
+
+                                "Chats" -> ChatList(trusted, trust, chat, openChat) {
+                                    select("Nearby")
+                                }
+
+                                "Network and hotspot" -> NetworkSettings(chat)
+
+                                "Profile" -> NameForm(profile, busy, failed, save)
+
+                                "Notifications" -> NotificationSettings()
+
+                                "Diagnostics" -> Diagnostics { detail = "Benchmark" }
+
+                                "Benchmark" -> BenchmarkScreen(trusted, trust.transfers, chat)
+
+                                "Remote Test" -> remoteTestScreen()
+
+                                "Library" -> LibraryScreen(trust.transfers, trusted)
+
+                                "Media quality" -> QualityPicker()
+
+                                "Settings" -> Column {
+                                    TextButton(onClick = {
+                                        detail = "Appearance"
+                                    }) { Text("Appearance") }
+                                    TextButton(onClick = {
+                                        detail = "Notifications"
+                                    }) { Text("Notifications and reachability") }
+                                    TextButton(onClick = {
+                                        detail = "Diagnostics"
+                                    }) { Text("Diagnostics") }
+                                    remoteTestSetting { detail = "Remote Test" }
+                                    TextButton(onClick = {
+                                        detail = "Media quality"
+                                    }) { Text("Media quality") }
+                                    ListItem(
+                                        headlineContent = {
+                                            Text("Profile")
+                                        },
+                                        supportingContent = { Text(profile.name) },
+                                        modifier = Modifier.clickable { detail = "Profile" }
+                                    )
+                                    ListItem(
+                                        headlineContent = {
+                                            Text("Network and hotspot")
+                                        },
+                                        modifier = Modifier.clickable {
+                                            detail =
+                                                "Network and hotspot"
+                                        }
+                                    )
+                                    ListItem(
+                                        headlineContent = {
+                                            Text("About")
+                                        },
+                                        modifier = Modifier.clickable {
+                                            detail =
+                                                "About"
+                                        }
+                                    )
+                                }
+
+                                "About" -> Column(Modifier.padding(24.dp)) {
+                                    Wordmark()
+                                    Text("Local messaging and file sharing.")
+                                }
+                            }
                         }
-                        "About" -> Column(Modifier.padding(24.dp)) { Wordmark(); Text("Local messaging and file sharing.") }
-                    } }
+                    }
                 }
+                if (!wide) {
+                    NavigationBar {
+                        destinations { name, icon, label ->
+                            NavigationBarItem(
+                                selected =
+                                    section == name,
+                                onClick = { select(name) },
+                                icon = icon,
+                                label = label
+                            )
+                        }
+                    }
                 }
-                if (!wide) NavigationBar { Destinations { name, icon, label -> NavigationBarItem(selected = section == name, onClick = { select(name) }, icon = icon, label = label) } }
             }
         }
     }
 }
 
-@Composable private fun Destinations(item: @Composable (String, @Composable () -> Unit, @Composable () -> Unit) -> Unit) {
-    val marks = listOf(R.drawable.nav_chat, R.drawable.nav_nearby, R.drawable.nav_library, R.drawable.nav_settings)
+@Composable private fun destinations(
+    item: @Composable (String, @Composable () -> Unit, @Composable () -> Unit) -> Unit
+) {
+    val marks =
+        listOf(
+            R.drawable.nav_chat,
+            R.drawable.nav_nearby,
+            R.drawable.nav_library,
+            R.drawable.nav_settings
+        )
     destinations.forEachIndexed { index, name ->
         val icon = @Composable { Icon(painterResource(marks[index]), null, Modifier.size(24.dp)) }
         val label = @Composable { Text(name) }
         item(name, icon, label)
     }
 }
-
-

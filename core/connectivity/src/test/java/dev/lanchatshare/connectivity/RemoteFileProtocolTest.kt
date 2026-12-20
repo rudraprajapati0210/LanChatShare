@@ -3,20 +3,30 @@ package dev.lanchatshare.connectivity
 import java.io.File
 import java.nio.file.Files
 import java.security.MessageDigest
-import org.junit.Assert.*
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RemoteFileProtocolTest {
     private fun manifest(bytes: ByteArray): RemoteFileManifest {
-        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") {
+            "%02x".format(it)
+        }
         return RemoteFileManifest("sample.bin", bytes.size.toLong(), hash)
     }
 
     @Test fun manifestRoundTripAndBounds() {
         val original = manifest(byteArrayOf(1, 2, 3))
         assertEquals(original, RemoteFileManifest.decode(original.encode()))
-        assertThrows(IllegalArgumentException::class.java) { RemoteFileManifest.decode(byteArrayOf(0, 0, 0, 0)) }
-        assertThrows(IllegalArgumentException::class.java) { RemoteFileManifest("../bad", 3, original.sha256) }
+        assertThrows(IllegalArgumentException::class.java) {
+            RemoteFileManifest.decode(byteArrayOf(0, 0, 0, 0))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            RemoteFileManifest("../bad", 3, original.sha256)
+        }
         assertEquals(123456789L, bytesLong(longBytes(123456789L)))
     }
 
@@ -32,7 +42,9 @@ class RemoteFileProtocolTest {
             assertTrue(restarted.finish())
             assertArrayEquals(bytes, restarted.completed.readBytes())
             assertEquals(bytes.size.toLong(), RemoteFileStore(root, "peer1", expected).offset())
-        } finally { root.deleteRecursively() }
+        } finally {
+            root.deleteRecursively()
+        }
     }
 
     @Test fun truncatedAndCorruptPayloadsNeverComplete() {
@@ -46,6 +58,8 @@ class RemoteFileProtocolTest {
             store.append(50, ByteArray(50))
             assertFalse(store.finish())
             assertFalse(store.completed.exists())
-        } finally { root.deleteRecursively() }
+        } finally {
+            root.deleteRecursively()
+        }
     }
 }

@@ -2,6 +2,6 @@ package dev.lanchatshare
 
 import androidx.compose.runtime.Composable
 
-@Composable internal fun RemoteTestSetting(open: () -> Unit) {}
+internal val remoteTestSetting: @Composable (() -> Unit) -> Unit = { _ -> Unit }
 
-@Composable internal fun RemoteTestScreen() {}
+@Composable internal fun remoteTestScreen() = Unit

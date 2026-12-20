@@ -21,10 +21,14 @@ import kotlinx.coroutines.launch
 internal object RemoteSession {
     private var link: RemoteTestLink? = null
 
-    @Synchronized fun get(context: Context): RemoteTestLink = link ?: RemoteTestLink(context.applicationContext).also { link = it }
+    @Synchronized fun get(context: Context): RemoteTestLink =
+        link ?: RemoteTestLink(context.applicationContext).also { link = it }
 
     fun open(context: Context): RemoteTestLink {
-        ContextCompat.startForegroundService(context, Intent(context, RemoteTransferService::class.java))
+        ContextCompat.startForegroundService(
+            context,
+            Intent(context, RemoteTransferService::class.java)
+        )
         return get(context)
     }
 
@@ -36,7 +40,9 @@ internal object RemoteSession {
 
 /** A user-started remote session owns the endpoint beyond the Compose screen lifecycle. */
 class RemoteTransferService : Service() {
-    companion object { private const val STOP = "dev.lanchatshare.STOP_REMOTE" }
+    companion object {
+        private const val STOP = "dev.lanchatshare.STOP_REMOTE"
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var notificationJob: Job? = null
 
@@ -50,18 +56,32 @@ class RemoteTransferService : Service() {
             combine(session.state, session.activeOperations) { state, active ->
                 if (active > 0 && state.transferTotal > 0) {
                     "Remote file transfer · ${state.transferred * 100 / state.transferTotal}%"
-                } else if (state.peer.isNotBlank()) "Connected · ${state.path}" else state.status
+                } else if (state.peer.isNotBlank()) {
+                    "Connected · ${state.path}"
+                } else {
+                    state.status
+                }
             }.distinctUntilChanged().collect { description ->
-                getSystemService(NotificationManager::class.java).notify(32, notification(description))
+                getSystemService(
+                    NotificationManager::class.java
+                ).notify(32, notification(description))
             }
         }
     }
 
     private fun notification(description: String): Notification {
-        val open = PendingIntent.getActivity(this, 32, Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val stop = PendingIntent.getService(this, 33, Intent(this, RemoteTransferService::class.java).setAction(STOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val open = PendingIntent.getActivity(
+            this,
+            32,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stop = PendingIntent.getService(
+            this,
+            33,
+            Intent(this, RemoteTransferService::class.java).setAction(STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
         return Notification.Builder(this, "local_chat")
             .setSmallIcon(R.drawable.nav_nearby)
             .setContentTitle("LanChatShare remote session")
@@ -73,7 +93,10 @@ class RemoteTransferService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == STOP) { stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         return START_STICKY
     }
 

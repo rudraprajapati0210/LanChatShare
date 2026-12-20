@@ -35,8 +35,3 @@ dependencies {
     androidTestImplementation(libs.ext)
     testImplementation(libs.junit)
 }
-
-
-
-
-

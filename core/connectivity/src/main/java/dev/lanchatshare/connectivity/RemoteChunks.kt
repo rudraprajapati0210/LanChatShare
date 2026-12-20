@@ -10,13 +10,17 @@ internal val CHUNK_SIZES = setOf(512 * 1024, 1024 * 1024, 2 * 1024 * 1024, 4 * 1
 internal val STREAM_COUNTS = setOf(1, 2, 4, 8)
 
 internal data class TransferTuning(val chunkSize: Int = 2 * 1024 * 1024, val streams: Int = 4) {
-    init { require(chunkSize in CHUNK_SIZES && streams in STREAM_COUNTS) }
+    init {
+        require(chunkSize in CHUNK_SIZES && streams in STREAM_COUNTS)
+    }
 }
 
 internal data class ParallelOffer(
-    val manifest: RemoteFileManifest, val chunkSize: Int, val streams: Int,
+    val manifest: RemoteFileManifest,
+    val chunkSize: Int,
+    val streams: Int,
     val transferId: String = manifest.sha256.take(32),
-    val benchmark: Boolean = false,
+    val benchmark: Boolean = false
 ) {
     init {
         require(chunkSize in CHUNK_SIZES && streams in STREAM_COUNTS)
@@ -49,28 +53,42 @@ internal data class ParallelOffer(
             val streams = data.get().toInt() and 0xff
             val nameLength = data.short.toInt() and 0xffff
             require(nameLength in 1..400 && data.remaining() == nameLength + 57)
-            val name = ByteArray(nameLength).also(data::get).decodeToString(throwOnInvalidSequence = true)
+            val name = ByteArray(
+                nameLength
+            ).also(data::get).decodeToString(throwOnInvalidSequence = true)
             val size = data.long
             val hash = ByteArray(32).also(data::get).toHex()
             val id = ByteArray(16).also(data::get).toHex()
             val flag = data.get().toInt()
             require(flag == 0 || flag == 1)
-            return ParallelOffer(RemoteFileManifest(name, size, hash), chunkSize, streams, id, flag == 1)
+            return ParallelOffer(
+                RemoteFileManifest(name, size, hash),
+                chunkSize,
+                streams,
+                id,
+                flag == 1
+            )
         }
     }
 }
 
 internal fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
-internal fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
+internal fun sha256(bytes: ByteArray): ByteArray =
+    MessageDigest.getInstance("SHA-256").digest(bytes)
 internal fun missingChunks(bitmap: ByteArray, totalChunks: Int): List<Int> {
     require(totalChunks >= 0 && bitmap.size == (totalChunks + 7) / 8)
-    return (0 until totalChunks).filter { index -> bitmap[index / 8].toInt() and (1 shl (index % 8)) == 0 }
+    return (0 until totalChunks).filter { index ->
+        bitmap[index / 8].toInt() and (1 shl (index % 8)) ==
+            0
+    }
 }
 
 /** Durable bitmap and chunk hashes. Chunk data is forced in batches before its bitmap is persisted. */
-internal class RemoteChunkStore(root: File, peerId: String, val offer: ParallelOffer) : AutoCloseable {
+internal class RemoteChunkStore(root: File, peerId: String, val offer: ParallelOffer) :
+    AutoCloseable {
     private val directory = File(root, peerId.take(64).filter(Char::isLetterOrDigit))
-    private val key = "${offer.transferId}-${offer.manifest.sha256}-${offer.manifest.size}-${offer.chunkSize}"
+    private val key = "${offer.transferId}-${offer.manifest.sha256}-" +
+        "${offer.manifest.size}-${offer.chunkSize}"
     private val partial = File(directory, "$key.partial")
     private val journal = File(directory, "$key.bitmap")
     val completed = File(directory, "$key.file")
@@ -86,7 +104,11 @@ internal class RemoteChunkStore(root: File, peerId: String, val offer: ParallelO
         directory.mkdirs()
         completeExisting = completed.exists() && completed.length() == offer.manifest.size &&
             fileHash(completed.inputStream()) == offer.manifest.sha256
-        require(completeExisting || offer.manifest.size <= directory.usableSpace + partial.length()) { "Insufficient storage" }
+        require(
+            completeExisting || offer.manifest.size <= directory.usableSpace + partial.length()
+        ) {
+            "Insufficient storage"
+        }
         file = RandomAccessFile(partial, "rw")
         if (!completeExisting && file.length() != offer.manifest.size) {
             file.setLength(offer.manifest.size)
@@ -103,18 +125,27 @@ internal class RemoteChunkStore(root: File, peerId: String, val offer: ParallelO
     private fun recount() {
         chunkCount = 0
         byteCount = 0
-        for (index in 0 until offer.totalChunks) if (has(index)) {
-            chunkCount++
-            byteCount += offer.chunkLength(index)
+        for (index in 0 until offer.totalChunks) {
+            if (has(index)) {
+                chunkCount++
+                byteCount += offer.chunkLength(index)
+            }
         }
     }
+
     @Synchronized fun bitmap(): ByteArray = bits.copyOf()
+
     @Synchronized fun doneChunks(): Int = chunkCount
+
     @Synchronized fun receivedBytes(): Long = byteCount
+
     @Synchronized fun isComplete(): Boolean = doneChunks() == offer.totalChunks
 
     fun write(index: Int, bytes: ByteArray, expectedHash: ByteArray): Boolean {
-        require(index in 0 until offer.totalChunks && bytes.size == offer.chunkLength(index) && expectedHash.size == 32)
+        require(
+            index in 0 until offer.totalChunks && bytes.size == offer.chunkLength(index) &&
+                expectedHash.size == 32
+        )
         if (!sha256(bytes).contentEquals(expectedHash)) return false
         synchronized(this) {
             if (has(index)) return true
@@ -129,7 +160,9 @@ internal class RemoteChunkStore(root: File, peerId: String, val offer: ParallelO
         return true
     }
 
-    @Synchronized fun flush() { if (unsaved > 0) persist() }
+    @Synchronized fun flush() {
+        if (unsaved > 0) persist()
+    }
 
     @Synchronized fun verifyAndComplete(): Boolean {
         if (completeExisting) return true
@@ -139,7 +172,10 @@ internal class RemoteChunkStore(root: File, peerId: String, val offer: ParallelO
             recheckChunks()
             // A source changed after staging can leave every chunk individually valid
             // while the assembled file disagrees with the offer. Request a full resend.
-            if (isComplete()) { bits.fill(0); recount() }
+            if (isComplete()) {
+                bits.fill(0)
+                recount()
+            }
             persist()
             return false
         }
@@ -157,25 +193,35 @@ internal class RemoteChunkStore(root: File, peerId: String, val offer: ParallelO
             val expected = 12 + bits.size + hashes.size * 32
             require(state.size == expected)
             val data = ByteBuffer.wrap(state)
-            require(data.int == PARALLEL_MAGIC && data.int == offer.chunkSize && data.int == offer.totalChunks)
+            require(
+                data.int == PARALLEL_MAGIC && data.int == offer.chunkSize &&
+                    data.int == offer.totalChunks
+            )
             data.get(bits)
             hashes.forEach(data::get)
             recheckChunks()
-        }.onFailure { bits.fill(0); hashes.forEach { it.fill(0) }; recount() }
+        }.onFailure {
+            bits.fill(0)
+            hashes.forEach { it.fill(0) }
+            recount()
+        }
     }
 
     private fun recheckChunks() {
-        for (index in 0 until offer.totalChunks) if (has(index)) {
-            val bytes = ByteArray(offer.chunkLength(index))
-            val buffer = ByteBuffer.wrap(bytes)
-            var offset = index.toLong() * offer.chunkSize
-            while (buffer.hasRemaining()) {
-                val read = file.channel.read(buffer, offset)
-                if (read <= 0) break
-                offset += read
-            }
-            if (buffer.hasRemaining() || !sha256(bytes).contentEquals(hashes[index])) {
-                bits[index / 8] = (bits[index / 8].toInt() and (1 shl (index % 8)).inv()).toByte()
+        for (index in 0 until offer.totalChunks) {
+            if (has(index)) {
+                val bytes = ByteArray(offer.chunkLength(index))
+                val buffer = ByteBuffer.wrap(bytes)
+                var offset = index.toLong() * offer.chunkSize
+                while (buffer.hasRemaining()) {
+                    val read = file.channel.read(buffer, offset)
+                    if (read <= 0) break
+                    offset += read
+                }
+                if (buffer.hasRemaining() || !sha256(bytes).contentEquals(hashes[index])) {
+                    bits[index / 8] =
+                        (bits[index / 8].toInt() and (1 shl (index % 8)).inv()).toByte()
+                }
             }
         }
         recount()
@@ -186,18 +232,30 @@ internal class RemoteChunkStore(root: File, peerId: String, val offer: ParallelO
         val temp = File(journal.path + ".new")
         temp.outputStream().use { output ->
             val buffered = output.buffered()
-            buffered.write(ByteBuffer.allocate(12).putInt(PARALLEL_MAGIC).putInt(offer.chunkSize).putInt(offer.totalChunks).array())
+            buffered.write(
+                ByteBuffer.allocate(
+                    12
+                ).putInt(PARALLEL_MAGIC).putInt(offer.chunkSize).putInt(offer.totalChunks).array()
+            )
             buffered.write(bits)
             hashes.forEach(buffered::write)
             buffered.flush()
             output.fd.sync()
         }
-        java.nio.file.Files.move(temp.toPath(), journal.toPath(),
-            java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        java.nio.file.Files.move(
+            temp.toPath(),
+            journal.toPath(),
+            java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING
+        )
         unsaved = 0
     }
 
     @Synchronized override fun close() {
-        try { flush() } finally { file.close() }
+        try {
+            flush()
+        } finally {
+            file.close()
+        }
     }
 }
